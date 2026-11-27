@@ -1,0 +1,25 @@
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg-window: #12151b;
+    --bg-sidebar: #1a1e26;
+    --bg-content: #161a21;
+    --bg-bar: #1a1e26;
+    --bg-input: #0e1015;
+    --fg: #e6e9ef;
+    --muted: #9aa3b2;
+    --line: #272c36;
+    --accent: #2f7de1;
+    --accent-fg: #ffffff;
+    --sel: #2a3140;
+    --hover: #222733;
+    --danger: #ff7b6b;
+    --folder: #6fb8ee;
+    --folder-back: #4a98dc;
+    --sheet: #eff0f3;
+    --sheet-edge: #9aa0aa;
+    --sheet-fold: #cfd3d9;
+    --sheet-ink: #3b4350;
+    --shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  }
+}

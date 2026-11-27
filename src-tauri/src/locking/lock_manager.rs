@@ -1,0 +1,38 @@
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use crate::error::{AppError, AppResult};
+
+/// Verrous en mémoire : chemin relatif -> participant qui édite le fichier.
+#[derive(Default)]
+pub struct LockManager {
+    locks: Mutex<HashMap<String, String>>,
+}
+
+impl LockManager {
+    pub fn lock(&self, path: &str, owner: &str) -> AppResult<()> {
+        let mut guard = self.locks.lock().unwrap();
+        if let Some(current) = guard.get(path) {
+            if current != owner {
+                return Err(AppError::Locked(current.clone()));
+            }
+        }
+        guard.insert(path.to_string(), owner.to_string());
+        Ok(())
+    }
+
+    pub fn unlock(&self, path: &str, owner: &str) -> AppResult<()> {
+        let mut guard = self.locks.lock().unwrap();
+        if let Some(current) = guard.get(path) {
+            if current != owner {
+                return Err(AppError::Locked(current.clone()));
+            }
+        }
+        guard.remove(path);
+        Ok(())
+    }
+
+    pub fn owner(&self, path: &str) -> Option<String> {
+        self.locks.lock().unwrap().get(path).cloned()
+    }
+}

@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light;
+  --bg-window: #f1f3f6;
+  --bg-sidebar: #eceef2;
+  --bg-content: #faf9f6;
+  --bg-bar: #f5f5f2;
+  --bg-input: #ffffff;
+  --fg: #1d2330;
+  --muted: #6b7280;
+  --line: #dfe1e6;
+  --accent: #2f86e0;
+  --accent-fg: #ffffff;
+  --sel: #dde3ec;
+  --hover: #e6e9ef;
+  --danger: #c0392b;
+  --folder: #72b9ee;
+  --folder-back: #4fa3e6;
+  --sheet: #fbfbfa;
+  --sheet-edge: #c3c7ce;
+  --sheet-fold: #e4e6ea;
+  --sheet-ink: #4b5563;
+  --shadow: 0 12px 40px rgba(20, 30, 50, 0.22);
+}

@@ -1,0 +1,56 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../lib/tauri";
+import type { FileEntry } from "../types";
+
+/** Dossier courant, historique précédent/suivant et contenu du dossier. */
+export function useFileSystem() {
+  const [history, setHistory] = useState<string[]>([""]);
+  const [index, setIndex] = useState(0);
+  const [entries, setEntries] = useState<FileEntry[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const path = history[index];
+
+  const refresh = useCallback(() => {
+    api
+      .listDir(path)
+      .then((list) => {
+        setEntries(list);
+        setError(null);
+      })
+      .catch((e) => {
+        setEntries([]);
+        setError(String(e));
+      });
+  }, [path]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const navigate = useCallback(
+    (target: string) => {
+      if (target === path) return;
+      setHistory((h) => [...h.slice(0, index + 1), target]);
+      setIndex((i) => i + 1);
+    },
+    [path, index],
+  );
+
+  const back = useCallback(() => setIndex((i) => Math.max(0, i - 1)), []);
+  const forward = useCallback(
+    () => setIndex((i) => Math.min(history.length - 1, i + 1)),
+    [history.length],
+  );
+
+  return {
+    path,
+    entries,
+    error,
+    refresh,
+    navigate,
+    back,
+    forward,
+    canBack: index > 0,
+    canForward: index < history.length - 1,
+  };
+}
