@@ -3,6 +3,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use tauri::{AppHandle, Emitter};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
@@ -14,6 +16,7 @@ use super::transport::{accept_handshake, SecureChannel};
 use crate::commands::properties_cmds;
 use crate::error::{AppError, AppResult};
 use crate::fs::browser;
+use crate::fs::transfer::{self, MAX_CHUNK};
 use crate::locking::LockManager;
 
 pub struct HostCtx {
@@ -122,6 +125,14 @@ async fn serve(chan: &mut SecureChannel, ctx: &HostCtx, guest: &GuestInfo) -> Ap
     }
 }
 
+fn require_write(guest: &GuestInfo) -> AppResult<()> {
+    if guest.write {
+        Ok(())
+    } else {
+        Err(AppError::ReadOnly)
+    }
+}
+
 fn answer(ctx: &HostCtx, guest: &GuestInfo, req: Request) -> AppResult<Response> {
     match req {
         Request::ListDir { path } => {
@@ -140,21 +151,58 @@ fn answer(ctx: &HostCtx, guest: &GuestInfo, req: Request) -> AppResult<Response>
             Ok(Response::Props { props })
         }
         Request::Lock { path } => {
-            if !guest.write {
-                return Err(AppError::ReadOnly);
-            }
+            require_write(guest)?;
             let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
             ctx.locks.lock(&host_path, &guest.name)?;
             let _ = ctx.app.emit("locks-changed", ());
             Ok(Response::Done)
         }
         Request::Unlock { path } => {
-            if !guest.write {
-                return Err(AppError::ReadOnly);
-            }
+            require_write(guest)?;
             let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
             ctx.locks.unlock(&host_path, &guest.name)?;
             let _ = ctx.app.emit("locks-changed", ());
+            Ok(Response::Done)
+        }
+        Request::ReadChunk { path, offset, len } => {
+            let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
+            let full = browser::resolve(&ctx.root, &host_path)?;
+            let (bytes, size) = transfer::read_chunk(&full, offset, len as usize)?;
+            let eof = offset + bytes.len() as u64 >= size;
+            Ok(Response::Chunk {
+                data: B64.encode(&bytes),
+                size,
+                eof,
+            })
+        }
+        Request::WriteChunk {
+            path,
+            offset,
+            data,
+            last,
+            base_modified,
+        } => {
+            require_write(guest)?;
+            let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
+            if ctx.locks.owner(&host_path).as_deref() != Some(guest.name.as_str()) {
+                return Err(AppError::Remote(
+                    "Verrouillez le fichier avant d'envoyer vos modifications".into(),
+                ));
+            }
+            let full = browser::resolve(&ctx.root, &host_path)?;
+            if !full.is_file() {
+                return Err(AppError::InvalidPath);
+            }
+            let bytes = B64
+                .decode(data)
+                .map_err(|_| AppError::Net("données invalides".into()))?;
+            if bytes.len() > MAX_CHUNK {
+                return Err(AppError::Net("bloc trop volumineux".into()));
+            }
+            transfer::write_chunk(&full, offset, &bytes, last, base_modified)?;
+            if last {
+                let _ = ctx.app.emit("locks-changed", ());
+            }
             Ok(Response::Done)
         }
         Request::Hello { .. } | Request::Bye => Ok(Response::Done),

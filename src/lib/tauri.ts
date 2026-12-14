@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  CacheInfo,
   FileEntry,
   GuestInfo,
   InvitationInfo,
+  OpenResult,
   Properties,
   RemoteSummary,
   SessionInfo,
@@ -19,6 +21,14 @@ export const api = {
     invoke<void>("lock_file", { path, session }),
   unlock: (path: string, session: string | null = null) =>
     invoke<void>("unlock_file", { path, session }),
+
+  openFile: (path: string, session: string | null, edit: boolean) =>
+    invoke<OpenResult>("open_file", { path, session, edit }),
+  sendChanges: (path: string, session: string | null) =>
+    invoke<void>("send_changes", { path, session }),
+  cacheInfo: () => invoke<CacheInfo>("cache_info"),
+  setCacheLimit: (megabytes: number) => invoke<void>("set_cache_limit", { megabytes }),
+  clearCache: () => invoke<void>("clear_cache"),
 
   discoverSessions: () => invoke<SessionInfo[]>("discover_sessions"),
   joinSession: (address: string, pin: string) =>

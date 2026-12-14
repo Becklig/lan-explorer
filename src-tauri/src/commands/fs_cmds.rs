@@ -6,7 +6,7 @@ use crate::network::protocol::{Request, Response};
 use crate::state::AppState;
 
 /// Participant local (l'hôte lui-même).
-const LOCAL_OWNER: &str = "Moi (hôte)";
+pub const LOCAL_OWNER: &str = "Moi (hôte)";
 
 /// Envoie une requête à l'hôte d'une session distante.
 pub async fn remote_call(state: &AppState, id: &str, req: Request) -> AppResult<Response> {

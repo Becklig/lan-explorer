@@ -69,7 +69,7 @@ export function Workspace({
 
   useEffect(() => {
     if (!notice) return;
-    const id = window.setTimeout(() => setNotice(null), 5000);
+    const id = window.setTimeout(() => setNotice(null), 8000);
     return () => window.clearTimeout(id);
   }, [notice]);
 
@@ -86,10 +86,49 @@ export function Workspace({
 
   const openEntry = useCallback(
     (entry: FileEntry) => {
-      if (entry.isDir) navigate(entry.path);
-      else setNotice("L'ouverture des fichiers arrive avec le cache local (prochaine étape).");
+      if (entry.isDir) {
+        navigate(entry.path);
+        return;
+      }
+      setNotice(session ? `Ouverture de ${entry.name}…` : `Ouverture de ${entry.name}`);
+      api
+        .openFile(entry.path, session, false)
+        .then((r) => setNotice(r.fromCache ? `${entry.name} ouvert (copie en cache).` : `${entry.name} ouvert.`))
+        .catch((e) => setNotice(String(e)));
     },
-    [navigate],
+    [navigate, session],
+  );
+
+  const editEntry = useCallback(
+    (entry: FileEntry) => {
+      setNotice(`Verrouillage et ouverture de ${entry.name}…`);
+      api
+        .openFile(entry.path, session, true)
+        .then(() => {
+          refresh();
+          setNotice(
+            session
+              ? `${entry.name} verrouillé et ouvert. Modifiez-le, enregistrez, puis « Envoyer mes modifications ».`
+              : `${entry.name} verrouillé et ouvert. Déverrouillez-le quand vous avez terminé.`,
+          );
+        })
+        .catch((e) => setNotice(String(e)));
+    },
+    [session, refresh],
+  );
+
+  const sendEntry = useCallback(
+    (entry: FileEntry) => {
+      setNotice(`Envoi de ${entry.name}…`);
+      api
+        .sendChanges(entry.path, session)
+        .then(() => {
+          refresh();
+          setNotice("Modifications envoyées. Le fichier reste verrouillé : déverrouillez-le quand vous avez terminé.");
+        })
+        .catch((e) => setNotice(String(e)));
+    },
+    [session, refresh],
   );
 
   const toggleLock = useCallback(
@@ -195,8 +234,11 @@ export function Workspace({
         <ContextMenu
           menu={menu}
           canWrite={canWrite}
+          isRemote={session !== null}
           onClose={() => setMenu(null)}
           onOpen={openEntry}
+          onEdit={editEntry}
+          onSend={sendEntry}
           onToggleLock={(entry) => void toggleLock(entry)}
           onProperties={(p) => setPropsPath(p ?? path)}
           onRefresh={refresh}

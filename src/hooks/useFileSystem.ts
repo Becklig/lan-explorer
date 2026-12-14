@@ -14,7 +14,8 @@ export function useFileSystem(session: string | null) {
     api
       .listDir(path, session)
       .then((list) => {
-        setEntries(list);
+        // On ne remplace la liste que si elle a changé (évite des rendus inutiles).
+        setEntries((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
         setError(null);
       })
       .catch((e) => {
@@ -25,6 +26,19 @@ export function useFileSystem(session: string | null) {
 
   useEffect(() => {
     refresh();
+  }, [refresh]);
+
+  // Rafraîchissement automatique : toutes les 5 s et au retour sur la fenêtre.
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    const id = window.setInterval(tick, 5000);
+    window.addEventListener("focus", tick);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", tick);
+    };
   }, [refresh]);
 
   const navigate = useCallback(

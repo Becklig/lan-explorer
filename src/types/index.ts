@@ -20,6 +20,7 @@ export type Properties = {
   readonly: boolean;
   hidden: boolean;
   lockedBy: string | null;
+  cached: boolean;
 };
 
 /** Hôte détecté sur le réseau local. */
@@ -56,3 +57,7 @@ export type GuestInfo = {
 };
 
 export type ViewMode = "grid" | "list";
+
+export type OpenResult = { fromCache: boolean };
+
+export type CacheInfo = { size: number; limit: number };

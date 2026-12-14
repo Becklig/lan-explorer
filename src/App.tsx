@@ -3,6 +3,7 @@ import "./styles/theme-light.css";
 import "./styles/theme-dark.css";
 import "./styles/global.css";
 import { api } from "./lib/tauri";
+import { saveCacheLimit, savedCacheLimit } from "./stores/cacheStore";
 import type { RemoteSummary } from "./types";
 import { Workspace } from "./Workspace";
 import { JoinSessionDialog } from "./components/dialogs/JoinSessionDialog";
@@ -19,6 +20,12 @@ export default function App() {
   useEffect(() => {
     refreshSessions();
   }, [refreshSessions]);
+
+  // Réapplique la limite de cache choisie lors d'une session précédente.
+  useEffect(() => {
+    const mb = savedCacheLimit();
+    if (mb !== null) void saveCacheLimit(mb);
+  }, []);
 
   const active = sessions.find((s) => s.id === source) ?? null;
 

@@ -1,6 +1,8 @@
 // Phase 1 : explorateur local, propriétés, verrouillage.
 // Phase 2 : réseau LAN (mDNS, invitation par PIN, canal chiffré, permissions).
-// À venir : cache LRU et ouverture de fichiers, backup (fastcdc + zstd), QUIC.
+// Phase 2b : ouverture de fichiers, cache LRU, envoi des modifications.
+// À venir : invités mémorisés, backup (fastcdc + zstd), QUIC.
+mod cache;
 mod commands;
 mod crypto;
 mod error;
@@ -36,6 +38,11 @@ pub fn run() {
             commands::fs_cmds::list_dir,
             commands::fs_cmds::lock_file,
             commands::fs_cmds::unlock_file,
+            commands::file_cmds::open_file,
+            commands::file_cmds::send_changes,
+            commands::file_cmds::cache_info,
+            commands::file_cmds::set_cache_limit,
+            commands::file_cmds::clear_cache,
             commands::properties_cmds::file_properties,
             commands::session_cmds::discover_sessions,
             commands::session_cmds::join_session,

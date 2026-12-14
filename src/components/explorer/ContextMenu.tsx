@@ -5,14 +5,28 @@ export type MenuState = { x: number; y: number; entry: FileEntry | null };
 type Props = {
   menu: MenuState;
   canWrite: boolean;
+  isRemote: boolean;
   onClose: () => void;
   onOpen: (entry: FileEntry) => void;
+  onEdit: (entry: FileEntry) => void;
+  onSend: (entry: FileEntry) => void;
   onToggleLock: (entry: FileEntry) => void;
   onProperties: (path: string | null) => void;
   onRefresh: () => void;
 };
 
-export function ContextMenu({ menu, canWrite, onClose, onOpen, onToggleLock, onProperties, onRefresh }: Props) {
+export function ContextMenu({
+  menu,
+  canWrite,
+  isRemote,
+  onClose,
+  onOpen,
+  onEdit,
+  onSend,
+  onToggleLock,
+  onProperties,
+  onRefresh,
+}: Props) {
   const { entry } = menu;
   const run = (fn: () => void) => () => {
     fn();
@@ -24,13 +38,13 @@ export function ContextMenu({ menu, canWrite, onClose, onOpen, onToggleLock, onP
       className="menu"
       role="menu"
       style={{
-        left: Math.min(menu.x, window.innerWidth - 230),
-        top: Math.min(menu.y, window.innerHeight - 140),
+        left: Math.min(menu.x, window.innerWidth - 260),
+        top: Math.min(menu.y, window.innerHeight - 230),
       }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
     >
-      {entry && entry.isDir && (
+      {entry && (
         <li>
           <button type="button" role="menuitem" onClick={run(() => onOpen(entry))}>
             Ouvrir
@@ -39,8 +53,22 @@ export function ContextMenu({ menu, canWrite, onClose, onOpen, onToggleLock, onP
       )}
       {entry && !entry.isDir && canWrite && (
         <li>
+          <button type="button" role="menuitem" onClick={run(() => onEdit(entry))}>
+            Modifier (verrouiller et ouvrir)
+          </button>
+        </li>
+      )}
+      {entry && !entry.isDir && canWrite && isRemote && (
+        <li>
+          <button type="button" role="menuitem" onClick={run(() => onSend(entry))}>
+            Envoyer mes modifications
+          </button>
+        </li>
+      )}
+      {entry && !entry.isDir && canWrite && (
+        <li>
           <button type="button" role="menuitem" onClick={run(() => onToggleLock(entry))}>
-            {entry.lockedBy ? "Déverrouiller" : "Verrouiller pour édition"}
+            {entry.lockedBy ? "Déverrouiller" : "Verrouiller"}
           </button>
         </li>
       )}
