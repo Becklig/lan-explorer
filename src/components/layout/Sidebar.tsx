@@ -1,19 +1,37 @@
+import type { RemoteSummary } from "../../types";
 import { DiskIcon, HistoryIcon, MonitorIcon } from "../icons";
 import { TreeView } from "./TreeView";
 
 type Props = {
+  session: string | null;
   current: string;
+  sessions: RemoteSummary[];
   onNavigate: (path: string) => void;
+  onSelectSession: (id: string | null) => void;
+  onLeave: (id: string) => void;
   onSessions: () => void;
   onBackups: () => void;
 };
 
-export function Sidebar({ current, onNavigate, onSessions, onBackups }: Props) {
+export function Sidebar({
+  session,
+  current,
+  sessions,
+  onNavigate,
+  onSelectSession,
+  onLeave,
+  onSessions,
+  onBackups,
+}: Props) {
   return (
     <aside className="sidebar">
       <p className="side-title">Raccourcis</p>
       <nav className="shortcuts">
-        <button type="button" className={current === "" ? "active" : ""} onClick={() => onNavigate("")}>
+        <button
+          type="button"
+          className={session === null && current === "" ? "active" : ""}
+          onClick={() => (session === null ? onNavigate("") : onSelectSession(null))}
+        >
           <DiskIcon size={16} /> Disque Hôte
         </button>
         <button type="button" onClick={onBackups}>
@@ -23,8 +41,37 @@ export function Sidebar({ current, onNavigate, onSessions, onBackups }: Props) {
           <MonitorIcon size={16} /> Sessions actives
         </button>
       </nav>
+
+      {sessions.length > 0 && (
+        <>
+          <p className="side-title">Connexions</p>
+          <div className="shortcuts">
+            {sessions.map((s) => (
+              <div key={s.id} className={"session-item" + (session === s.id ? " active" : "")}>
+                <button
+                  type="button"
+                  className="session-open"
+                  onClick={() => (session === s.id ? onNavigate("") : onSelectSession(s.id))}
+                >
+                  <MonitorIcon size={16} /> <span className="tree-name">{s.name}</span>
+                </button>
+                <button
+                  type="button"
+                  className="session-leave"
+                  aria-label={`Quitter ${s.name}`}
+                  title="Se déconnecter"
+                  onClick={() => onLeave(s.id)}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+
       <hr />
-      <TreeView current={current} onNavigate={onNavigate} />
+      <TreeView current={current} session={session} onNavigate={onNavigate} />
     </aside>
   );
 }

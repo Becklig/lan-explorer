@@ -35,4 +35,9 @@ impl LockManager {
     pub fn owner(&self, path: &str) -> Option<String> {
         self.locks.lock().unwrap().get(path).cloned()
     }
+
+    /// Libère tous les verrous d'un participant (déconnexion).
+    pub fn release_all(&self, owner: &str) {
+        self.locks.lock().unwrap().retain(|_, o| o.as_str() != owner);
+    }
 }

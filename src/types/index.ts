@@ -22,11 +22,37 @@ export type Properties = {
   lockedBy: string | null;
 };
 
+/** Hôte détecté sur le réseau local. */
 export type SessionInfo = {
   id: string;
   name: string;
   address: string;
   state: string;
+  sessionId: string | null;
+};
+
+/** Connexion active vers le disque d'un hôte. */
+export type RemoteSummary = {
+  id: string;
+  name: string;
+  address: string;
+  write: boolean;
+};
+
+export type InvitationInfo = {
+  pin: string;
+  address: string;
+  qrSvg: string | null;
+  expiresInSecs: number;
+};
+
+/** Invité connecté à mon disque. */
+export type GuestInfo = {
+  id: string;
+  name: string;
+  scope: string;
+  write: boolean;
+  address: string;
 };
 
 export type ViewMode = "grid" | "list";

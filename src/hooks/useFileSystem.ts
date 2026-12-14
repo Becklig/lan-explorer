@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/tauri";
 import type { FileEntry } from "../types";
 
-/** Dossier courant, historique précédent/suivant et contenu du dossier. */
-export function useFileSystem() {
+/** Dossier courant, historique précédent/suivant et contenu (local ou d'une session distante). */
+export function useFileSystem(session: string | null) {
   const [history, setHistory] = useState<string[]>([""]);
   const [index, setIndex] = useState(0);
   const [entries, setEntries] = useState<FileEntry[]>([]);
@@ -12,7 +12,7 @@ export function useFileSystem() {
 
   const refresh = useCallback(() => {
     api
-      .listDir(path)
+      .listDir(path, session)
       .then((list) => {
         setEntries(list);
         setError(null);
@@ -21,7 +21,7 @@ export function useFileSystem() {
         setEntries([]);
         setError(String(e));
       });
-  }, [path]);
+  }, [path, session]);
 
   useEffect(() => {
     refresh();

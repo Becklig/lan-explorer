@@ -1,12 +1,33 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { FileEntry, Properties, SessionInfo } from "../types";
+import type {
+  FileEntry,
+  GuestInfo,
+  InvitationInfo,
+  Properties,
+  RemoteSummary,
+  SessionInfo,
+} from "../types";
 
+/** `session` = identifiant d'une connexion distante, null pour le disque local. */
 export const api = {
   getRoot: () => invoke<string>("get_root"),
-  listDir: (path: string) => invoke<FileEntry[]>("list_dir", { path }),
-  properties: (path: string) => invoke<Properties>("file_properties", { path }),
-  lock: (path: string) => invoke<void>("lock_file", { path }),
-  unlock: (path: string) => invoke<void>("unlock_file", { path }),
+  listDir: (path: string, session: string | null = null) =>
+    invoke<FileEntry[]>("list_dir", { path, session }),
+  properties: (path: string, session: string | null = null) =>
+    invoke<Properties>("file_properties", { path, session }),
+  lock: (path: string, session: string | null = null) =>
+    invoke<void>("lock_file", { path, session }),
+  unlock: (path: string, session: string | null = null) =>
+    invoke<void>("unlock_file", { path, session }),
+
   discoverSessions: () => invoke<SessionInfo[]>("discover_sessions"),
-  joinSession: (pin: string) => invoke<void>("join_session", { pin }),
+  joinSession: (address: string, pin: string) =>
+    invoke<RemoteSummary>("join_session", { address, pin }),
+  listConnected: () => invoke<RemoteSummary[]>("list_connected"),
+  leaveSession: (id: string) => invoke<void>("leave_session", { id }),
+
+  createInvitation: (scope: string, write: boolean) =>
+    invoke<InvitationInfo>("create_invitation", { scope, write }),
+  cancelInvitation: () => invoke<void>("cancel_invitation"),
+  listGuests: () => invoke<GuestInfo[]>("list_guests"),
 };

@@ -7,17 +7,18 @@ type NodeProps = {
   entry: FileEntry;
   depth: number;
   current: string;
+  session: string | null;
   onNavigate: (path: string) => void;
 };
 
-function TreeNode({ entry, depth, current, onNavigate }: NodeProps) {
+function TreeNode({ entry, depth, current, session, onNavigate }: NodeProps) {
   const [open, setOpen] = useState(false);
   const [children, setChildren] = useState<FileEntry[] | null>(null);
 
   const toggle = async () => {
     if (!open && children === null) {
       try {
-        const list = await api.listDir(entry.path);
+        const list = await api.listDir(entry.path, session);
         setChildren(list.filter((e) => e.isDir && !e.hidden));
       } catch {
         setChildren([]);
@@ -56,7 +57,14 @@ function TreeNode({ entry, depth, current, onNavigate }: NodeProps) {
       {open && children && children.length > 0 && (
         <ul>
           {children.map((c) => (
-            <TreeNode key={c.path} entry={c} depth={depth + 1} current={current} onNavigate={onNavigate} />
+            <TreeNode
+              key={c.path}
+              entry={c}
+              depth={depth + 1}
+              current={current}
+              session={session}
+              onNavigate={onNavigate}
+            />
           ))}
         </ul>
       )}
@@ -64,20 +72,26 @@ function TreeNode({ entry, depth, current, onNavigate }: NodeProps) {
   );
 }
 
-export function TreeView({ current, onNavigate }: { current: string; onNavigate: (p: string) => void }) {
+type TreeProps = {
+  current: string;
+  session: string | null;
+  onNavigate: (path: string) => void;
+};
+
+export function TreeView({ current, session, onNavigate }: TreeProps) {
   const [roots, setRoots] = useState<FileEntry[]>([]);
 
   useEffect(() => {
     api
-      .listDir("")
+      .listDir("", session)
       .then((list) => setRoots(list.filter((e) => e.isDir && !e.hidden)))
       .catch(() => setRoots([]));
-  }, []);
+  }, [session]);
 
   return (
     <ul className="tree">
       {roots.map((e) => (
-        <TreeNode key={e.path} entry={e} depth={0} current={current} onNavigate={onNavigate} />
+        <TreeNode key={e.path} entry={e} depth={0} current={current} session={session} onNavigate={onNavigate} />
       ))}
     </ul>
   );

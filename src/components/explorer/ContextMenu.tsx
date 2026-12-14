@@ -4,6 +4,7 @@ export type MenuState = { x: number; y: number; entry: FileEntry | null };
 
 type Props = {
   menu: MenuState;
+  canWrite: boolean;
   onClose: () => void;
   onOpen: (entry: FileEntry) => void;
   onToggleLock: (entry: FileEntry) => void;
@@ -11,7 +12,7 @@ type Props = {
   onRefresh: () => void;
 };
 
-export function ContextMenu({ menu, onClose, onOpen, onToggleLock, onProperties, onRefresh }: Props) {
+export function ContextMenu({ menu, canWrite, onClose, onOpen, onToggleLock, onProperties, onRefresh }: Props) {
   const { entry } = menu;
   const run = (fn: () => void) => () => {
     fn();
@@ -36,7 +37,7 @@ export function ContextMenu({ menu, onClose, onOpen, onToggleLock, onProperties,
           </button>
         </li>
       )}
-      {entry && !entry.isDir && (
+      {entry && !entry.isDir && canWrite && (
         <li>
           <button type="button" role="menuitem" onClick={run(() => onToggleLock(entry))}>
             {entry.lockedBy ? "Déverrouiller" : "Verrouiller pour édition"}

@@ -9,8 +9,14 @@ pub enum AppError {
     NotFound(String),
     #[error("Fichier verrouillé par {0}")]
     Locked(String),
-    #[error("{0} : pas encore disponible (phase 2, réseau LAN)")]
-    NotImplemented(&'static str),
+    #[error("Accès en lecture seule : modification refusée")]
+    ReadOnly,
+    #[error("Connexion refusée : code PIN incorrect, invitation expirée ou inexistante")]
+    BadPin,
+    #[error("Réseau : {0}")]
+    Net(String),
+    #[error("{0}")]
+    Remote(String),
     #[error("Erreur d'accès au disque : {0}")]
     Io(#[from] std::io::Error),
 }

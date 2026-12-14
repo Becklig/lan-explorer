@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, CloudIcon, GridIcon, ListIcon, PlusIcon, Sea
 import { Breadcrumb } from "./Breadcrumb";
 
 type Props = {
+  rootLabel: string;
   path: string;
   canBack: boolean;
   canForward: boolean;
@@ -28,7 +29,7 @@ export function Toolbar(p: Props) {
           <ChevronRight />
         </button>
       </div>
-      <Breadcrumb path={p.path} onNavigate={p.onNavigate} />
+      <Breadcrumb rootLabel={p.rootLabel} path={p.path} onNavigate={p.onNavigate} />
       <label className="search">
         <SearchIcon size={15} />
         <input

@@ -1,9 +1,15 @@
-export function Breadcrumb({ path, onNavigate }: { path: string; onNavigate: (p: string) => void }) {
+type Props = {
+  rootLabel: string;
+  path: string;
+  onNavigate: (path: string) => void;
+};
+
+export function Breadcrumb({ rootLabel, path, onNavigate }: Props) {
   const parts = path ? path.split("/") : [];
   return (
     <nav className="crumbs" aria-label="Chemin">
       <button type="button" onClick={() => onNavigate("")}>
-        Disque Hôte
+        {rootLabel}
       </button>
       {parts.map((part, i) => {
         const target = parts.slice(0, i + 1).join("/");

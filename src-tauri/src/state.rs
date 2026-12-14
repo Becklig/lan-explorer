@@ -1,11 +1,28 @@
 use std::path::PathBuf;
+use std::sync::Arc;
+
+use uuid::Uuid;
 
 use crate::locking::LockManager;
+use crate::network::session::NetState;
 
 pub struct AppState {
     /// Racine du « Disque Hôte » : tout ce qui est exposé se trouve sous ce dossier.
     pub root: PathBuf,
-    pub locks: LockManager,
+    pub locks: Arc<LockManager>,
+    pub net: Arc<NetState>,
+}
+
+pub fn machine_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| {
+            std::fs::read_to_string("/etc/hostname")
+                .ok()
+                .map(|s| s.trim().to_string())
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Mon PC".to_string())
 }
 
 impl AppState {
@@ -17,7 +34,8 @@ impl AppState {
         let root = home.canonicalize().unwrap_or(home);
         Self {
             root,
-            locks: LockManager::default(),
+            locks: Arc::new(LockManager::default()),
+            net: Arc::new(NetState::new(Uuid::new_v4().to_string(), machine_name())),
         }
     }
 }

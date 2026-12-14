@@ -1,0 +1,217 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "./lib/tauri";
+import { useFileSystem } from "./hooks/useFileSystem";
+import { useTauriEvent } from "./hooks/useTauriEvent";
+import { useViewMode } from "./stores/viewStore";
+import type { FileEntry, RemoteSummary } from "./types";
+import { Sidebar } from "./components/layout/Sidebar";
+import { Toolbar } from "./components/layout/Toolbar";
+import { StatusBar } from "./components/layout/StatusBar";
+import { FileGrid } from "./components/explorer/FileGrid";
+import { FileList } from "./components/explorer/FileList";
+import { ContextMenu, type MenuState } from "./components/explorer/ContextMenu";
+import { InviteDialog } from "./components/dialogs/InviteDialog";
+import { PropertiesDialog } from "./components/dialogs/properties/PropertiesDialog";
+
+type Props = {
+  session: string | null;
+  sessionName: string | null;
+  canWrite: boolean;
+  sessions: RemoteSummary[];
+  onSelectSession: (id: string | null) => void;
+  onLeave: (id: string) => void;
+  onOpenJoin: () => void;
+  onSessionLost: () => void;
+};
+
+export function Workspace({
+  session,
+  sessionName,
+  canWrite,
+  sessions,
+  onSelectSession,
+  onLeave,
+  onOpenJoin,
+  onSessionLost,
+}: Props) {
+  const explorer = useFileSystem(session);
+  const [viewMode, setViewMode] = useViewMode();
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [propsPath, setPropsPath] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const { path, error, navigate, back, forward, refresh } = explorer;
+  const rootLabel = sessionName ?? "Disque Hôte";
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return explorer.entries.filter((e) => !e.hidden && (q === "" || e.name.toLowerCase().includes(q)));
+  }, [explorer.entries, search]);
+
+  // Les verrous posés par des invités ou leur arrivée rafraîchissent le disque local.
+  const refreshLocal = useCallback(() => {
+    if (session === null) refresh();
+  }, [session, refresh]);
+  useTauriEvent("locks-changed", refreshLocal);
+  useTauriEvent("guests-changed", refreshLocal);
+
+  useEffect(() => {
+    if (error && error.includes("Connexion perdue")) onSessionLost();
+  }, [error, onSessionLost]);
+
+  useEffect(() => {
+    setSelected(null);
+    setSearch("");
+  }, [path]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [notice]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("blur", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("blur", close);
+    };
+  }, [menu]);
+
+  const openEntry = useCallback(
+    (entry: FileEntry) => {
+      if (entry.isDir) navigate(entry.path);
+      else setNotice("L'ouverture des fichiers arrive avec le cache local (prochaine étape).");
+    },
+    [navigate],
+  );
+
+  const toggleLock = useCallback(
+    async (entry: FileEntry) => {
+      try {
+        if (entry.lockedBy) await api.unlock(entry.path, session);
+        else await api.lock(entry.path, session);
+        refresh();
+      } catch (e) {
+        setNotice(String(e));
+      }
+    },
+    [refresh, session],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (inviteOpen || propsPath !== null) return;
+      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      const current = visible.find((v) => v.path === selected);
+      if (e.altKey && e.key === "ArrowLeft") back();
+      else if (e.altKey && e.key === "ArrowRight") forward();
+      else if (e.altKey && e.key === "Enter") setPropsPath(current ? current.path : path);
+      else if (e.key === "Enter" && current) openEntry(current);
+      else if (e.key === "Escape") {
+        setSelected(null);
+        setMenu(null);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [inviteOpen, propsPath, visible, selected, path, back, forward, openEntry]);
+
+  const title = [rootLabel, ...(path ? path.split("/") : [])].join(" / ");
+
+  const viewProps = {
+    entries: visible,
+    selected,
+    onSelect: setSelected,
+    onOpen: openEntry,
+    onMenu: (entry: FileEntry, x: number, y: number) => setMenu({ x, y, entry }),
+  };
+
+  return (
+    <div className="app">
+      <Sidebar
+        session={session}
+        current={path}
+        sessions={sessions}
+        onNavigate={navigate}
+        onSelectSession={onSelectSession}
+        onLeave={onLeave}
+        onSessions={onOpenJoin}
+        onBackups={() => setNotice("Mes Backups : disponible en phase 3.")}
+      />
+      <div className="main">
+        <Toolbar
+          rootLabel={rootLabel}
+          path={path}
+          canBack={explorer.canBack}
+          canForward={explorer.canForward}
+          onBack={back}
+          onForward={forward}
+          onNavigate={navigate}
+          search={search}
+          onSearch={setSearch}
+          viewMode={viewMode}
+          onViewMode={setViewMode}
+          onInvite={() => setInviteOpen(true)}
+          onBackup={() => setNotice("Backup : disponible en phase 3.")}
+        />
+        <h1 className="path-title">{title}</h1>
+        <main
+          className="content"
+          onClick={() => {
+            setSelected(null);
+            setMenu(null);
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setMenu({ x: e.clientX, y: e.clientY, entry: null });
+          }}
+        >
+          {error ? (
+            <div className="empty">
+              <p>Impossible d'afficher ce dossier.</p>
+              <small>{error}</small>
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="empty">
+              <p>{search ? "Aucun résultat dans ce dossier." : "Ce dossier est vide."}</p>
+            </div>
+          ) : viewMode === "grid" ? (
+            <FileGrid {...viewProps} />
+          ) : (
+            <FileList {...viewProps} />
+          )}
+        </main>
+        <StatusBar count={visible.length} notice={notice} />
+      </div>
+
+      {menu && (
+        <ContextMenu
+          menu={menu}
+          canWrite={canWrite}
+          onClose={() => setMenu(null)}
+          onOpen={openEntry}
+          onToggleLock={(entry) => void toggleLock(entry)}
+          onProperties={(p) => setPropsPath(p ?? path)}
+          onRefresh={refresh}
+        />
+      )}
+      {inviteOpen && <InviteDialog currentPath={session ? "" : path} onClose={() => setInviteOpen(false)} />}
+      {propsPath !== null && (
+        <PropertiesDialog
+          path={propsPath}
+          session={session}
+          canWrite={canWrite}
+          onClose={() => setPropsPath(null)}
+          onChanged={refresh}
+        />
+      )}
+    </div>
+  );
+}
