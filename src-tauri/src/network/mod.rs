@@ -6,6 +6,7 @@ pub mod protocol;
 pub mod server;
 pub mod session;
 pub mod transport;
+pub mod trust;
 
 use std::sync::Arc;
 

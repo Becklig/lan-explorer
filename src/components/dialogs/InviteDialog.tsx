@@ -8,12 +8,13 @@ type Props = { currentPath: string; onClose: () => void };
 export function InviteDialog({ currentPath, onClose }: Props) {
   const [scopeMode, setScopeMode] = useState<"all" | "folder">("all");
   const [write, setWrite] = useState(false);
+  const [remember, setRemember] = useState(true);
   const [invite, setInvite] = useState<InvitationInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const create = async () => {
     try {
-      const info = await api.createInvitation(scopeMode === "folder" ? currentPath : "", write);
+      const info = await api.createInvitation(scopeMode === "folder" ? currentPath : "", write, remember);
       setInvite(info);
       setError(null);
     } catch (e) {
@@ -51,6 +52,7 @@ export function InviteDialog({ currentPath, onClose }: Props) {
         {invite.qrSvg && <div className="qr" dangerouslySetInnerHTML={{ __html: invite.qrSvg }} />}
         <p className="muted center">
           Valable {Math.round(invite.expiresInSecs / 60)} minutes, utilisable une seule fois.
+          {remember ? " L'appareil sera mémorisé (reconnexion sans PIN)." : ""}
         </p>
       </Modal>
     );
@@ -60,7 +62,7 @@ export function InviteDialog({ currentPath, onClose }: Props) {
     <Modal
       title="Inviter un participant"
       subtitle="Par code PIN ou QR code"
-      width={500}
+      width={520}
       onClose={onClose}
       footer={
         <>
@@ -100,6 +102,13 @@ export function InviteDialog({ currentPath, onClose }: Props) {
         <label className="check">
           <input type="radio" name="rights" checked={write} onChange={() => setWrite(true)} />
           Lecture et écriture
+        </label>
+      </fieldset>
+      <fieldset className="options">
+        <legend>Reconnexion</legend>
+        <label className="check">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          Mémoriser cet appareil (reconnexion sans nouveau PIN, révocable dans Propriétés → Accès)
         </label>
       </fieldset>
       {error && <p className="error-text">{error}</p>}

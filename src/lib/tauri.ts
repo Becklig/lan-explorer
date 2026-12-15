@@ -4,10 +4,12 @@ import type {
   FileEntry,
   GuestInfo,
   InvitationInfo,
+  KnownInfo,
   OpenResult,
   Properties,
   RemoteSummary,
   SessionInfo,
+  TrustedInfo,
 } from "../types";
 
 /** `session` = identifiant d'une connexion distante, null pour le disque local. */
@@ -31,13 +33,19 @@ export const api = {
   clearCache: () => invoke<void>("clear_cache"),
 
   discoverSessions: () => invoke<SessionInfo[]>("discover_sessions"),
+  listKnown: () => invoke<KnownInfo[]>("list_known"),
   joinSession: (address: string, pin: string) =>
     invoke<RemoteSummary>("join_session", { address, pin }),
+  connectKnown: (hostId: string, address: string | null) =>
+    invoke<RemoteSummary>("connect_known", { hostId, address }),
+  forgetHost: (hostId: string) => invoke<void>("forget_host", { hostId }),
   listConnected: () => invoke<RemoteSummary[]>("list_connected"),
   leaveSession: (id: string) => invoke<void>("leave_session", { id }),
 
-  createInvitation: (scope: string, write: boolean) =>
-    invoke<InvitationInfo>("create_invitation", { scope, write }),
+  createInvitation: (scope: string, write: boolean, remember: boolean) =>
+    invoke<InvitationInfo>("create_invitation", { scope, write, remember }),
   cancelInvitation: () => invoke<void>("cancel_invitation"),
   listGuests: () => invoke<GuestInfo[]>("list_guests"),
+  listTrusted: () => invoke<TrustedInfo[]>("list_trusted"),
+  revokeDevice: (deviceId: string) => invoke<boolean>("revoke_device", { deviceId }),
 };

@@ -1,7 +1,8 @@
 // Phase 1 : explorateur local, propriétés, verrouillage.
 // Phase 2 : réseau LAN (mDNS, invitation par PIN, canal chiffré, permissions).
 // Phase 2b : ouverture de fichiers, cache LRU, envoi des modifications.
-// À venir : invités mémorisés, backup (fastcdc + zstd), QUIC.
+// Phase 2c : appareils mémorisés (reconnexion sans PIN, révocation).
+// À venir : backup (fastcdc + zstd), QUIC.
 mod cache;
 mod commands;
 mod crypto;
@@ -28,6 +29,7 @@ pub fn run() {
                 root: state.root.clone(),
                 locks: state.locks.clone(),
                 net: state.net.clone(),
+                trust: state.trust.clone(),
                 app: app.handle().clone(),
             });
             tauri::async_runtime::spawn(network::start_host(ctx));
@@ -45,12 +47,17 @@ pub fn run() {
             commands::file_cmds::clear_cache,
             commands::properties_cmds::file_properties,
             commands::session_cmds::discover_sessions,
+            commands::session_cmds::list_known,
             commands::session_cmds::join_session,
+            commands::session_cmds::connect_known,
+            commands::session_cmds::forget_host,
             commands::session_cmds::list_connected,
             commands::session_cmds::leave_session,
             commands::session_cmds::create_invitation,
             commands::session_cmds::cancel_invitation,
             commands::session_cmds::list_guests,
+            commands::session_cmds::list_trusted,
+            commands::session_cmds::revoke_device,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");

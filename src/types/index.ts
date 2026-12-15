@@ -61,3 +61,22 @@ export type ViewMode = "grid" | "list";
 export type OpenResult = { fromCache: boolean };
 
 export type CacheInfo = { size: number; limit: number };
+
+/** Hôte mémorisé : reconnexion possible sans PIN. */
+export type KnownInfo = {
+  hostId: string;
+  hostName: string;
+  address: string;
+  online: boolean;
+  connectedId: string | null;
+};
+
+/** Appareil autorisé à se reconnecter à mon disque. */
+export type TrustedInfo = {
+  deviceId: string;
+  name: string;
+  scope: string;
+  write: boolean;
+  created: number;
+  lastSeen: number;
+};

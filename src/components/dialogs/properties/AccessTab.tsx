@@ -1,16 +1,22 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../../lib/tauri";
+import { formatDateShort } from "../../../lib/format";
 import { useTauriEvent } from "../../../hooks/useTauriEvent";
-import type { GuestInfo } from "../../../types";
+import type { GuestInfo, TrustedInfo } from "../../../types";
 
 type Props = { session: string | null; canWrite: boolean };
 
+const rights = (write: boolean) => (write ? "Lecture et écriture" : "Lecture seule");
+const scopeLabel = (scope: string) => (scope === "" ? "Tout le disque" : scope);
+
 export function AccessTab({ session, canWrite }: Props) {
   const [guests, setGuests] = useState<GuestInfo[]>([]);
+  const [trusted, setTrusted] = useState<TrustedInfo[]>([]);
 
   const load = useCallback(() => {
     if (session !== null) return;
     api.listGuests().then(setGuests).catch(() => setGuests([]));
+    api.listTrusted().then(setTrusted).catch(() => setTrusted([]));
   }, [session]);
 
   useEffect(() => {
@@ -33,18 +39,44 @@ export function AccessTab({ session, canWrite }: Props) {
         <dt>Participants :</dt>
         <dd>Vous (hôte) : lecture et écriture</dd>
       </dl>
+
+      <p className="list-title">Connectés maintenant</p>
       <ul className="guest-list">
         {guests.map((g) => (
           <li key={g.id}>
             <strong>{g.name}</strong>
             <small>
-              {g.scope === "" ? "Tout le disque" : g.scope} · {g.write ? "Lecture et écriture" : "Lecture seule"}
+              {scopeLabel(g.scope)} · {rights(g.write)}
             </small>
           </li>
         ))}
       </ul>
-      {guests.length === 0 && (
-        <p className="muted">Aucun invité connecté. Utilisez « Inviter » pour en ajouter.</p>
+      {guests.length === 0 && <p className="muted">Aucun invité connecté.</p>}
+
+      <p className="list-title">Appareils mémorisés</p>
+      <ul className="guest-list">
+        {trusted.map((t) => (
+          <li key={t.deviceId} className="trusted-row">
+            <div>
+              <strong>{t.name}</strong>
+              <small>
+                {scopeLabel(t.scope)} · {rights(t.write)} · dernière connexion {formatDateShort(t.lastSeen)}
+              </small>
+            </div>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                void api.revokeDevice(t.deviceId).then(load);
+              }}
+            >
+              Révoquer
+            </button>
+          </li>
+        ))}
+      </ul>
+      {trusted.length === 0 && (
+        <p className="muted">Aucun appareil mémorisé. Cochez « Mémoriser cet appareil » dans « Inviter ».</p>
       )}
     </div>
   );

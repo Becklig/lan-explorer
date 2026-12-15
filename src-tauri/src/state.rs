@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use crate::locking::LockManager;
 use crate::network::session::NetState;
+use crate::network::trust::{KnownHosts, TrustStore};
 
 /// Taille par défaut du cache des fichiers distants : 512 Mo.
 const DEFAULT_CACHE_LIMIT: u64 = 512 * 1024 * 1024;
@@ -17,6 +18,10 @@ pub struct AppState {
     pub net: Arc<NetState>,
     /// Limite du cache disque, en octets.
     pub cache_limit: AtomicU64,
+    /// Appareils autorisés à se reconnecter à mon disque.
+    pub trust: Arc<TrustStore>,
+    /// Hôtes auxquels je peux me reconnecter sans PIN.
+    pub known: Arc<KnownHosts>,
 }
 
 pub fn machine_name() -> String {
@@ -31,6 +36,36 @@ pub fn machine_name() -> String {
         .unwrap_or_else(|| "Mon PC".to_string())
 }
 
+/// Dossier de données persistantes (identité, appareils mémorisés).
+pub fn data_dir() -> PathBuf {
+    let base = if cfg!(target_os = "windows") {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+    };
+    base.unwrap_or_else(|| PathBuf::from(".")).join("lan-explorer")
+}
+
+/// Identité permanente de cet hôte (nécessaire pour être reconnu par les appareils mémorisés).
+fn load_host_id(dir: &Path) -> String {
+    let path = dir.join("identity.json");
+    let saved = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|value| value.get("hostId").and_then(|v| v.as_str()).map(String::from));
+    if let Some(id) = saved {
+        return id;
+    }
+    let id = Uuid::new_v4().to_string();
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&path, format!("{{\"hostId\":\"{id}\"}}"));
+    id
+}
+
 impl AppState {
     pub fn new() -> Self {
         let home = std::env::var_os("HOME")
@@ -38,11 +73,17 @@ impl AppState {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("."));
         let root = home.canonicalize().unwrap_or(home);
+
+        let dir = data_dir();
+        let host_id = load_host_id(&dir);
+
         Self {
             root,
             locks: Arc::new(LockManager::default()),
-            net: Arc::new(NetState::new(Uuid::new_v4().to_string(), machine_name())),
+            net: Arc::new(NetState::new(host_id, machine_name())),
             cache_limit: AtomicU64::new(DEFAULT_CACHE_LIMIT),
+            trust: Arc::new(TrustStore::load(dir.join("trusted-devices.json"))),
+            known: Arc::new(KnownHosts::load(dir.join("known-hosts.json"))),
         }
     }
 }

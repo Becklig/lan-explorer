@@ -12,11 +12,12 @@ pub fn generate_pin() -> String {
     format!("{:06}", Uuid::new_v4().as_u128() % 1_000_000)
 }
 
-pub fn new_invitation(scope: String, write: bool) -> Invitation {
+pub fn new_invitation(scope: String, write: bool, remember: bool) -> Invitation {
     Invitation {
         pin: generate_pin(),
         scope,
         write,
+        remember,
         expires: Instant::now() + INVITATION_TTL,
         attempts_left: MAX_ATTEMPTS,
     }

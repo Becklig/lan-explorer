@@ -10,10 +10,15 @@ use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
 use super::permissions::{strip_scope, to_host_path};
-use super::protocol::{Request, Response};
+use super::protocol::{PairingGrant, Request, Response};
 use super::session::{GuestInfo, NetState};
-use super::transport::{accept_handshake, SecureChannel};
+use super::transport::{
+    accept_pin_handshake, accept_resume_handshake, parse_resume, read_first_frame, SecureChannel,
+    MODE_PIN, MODE_RESUME,
+};
+use super::trust::{key_from_hex, now_secs, to_hex, TrustStore, TrustedDevice};
 use crate::commands::properties_cmds;
+use crate::crypto::keys::random32;
 use crate::error::{AppError, AppResult};
 use crate::fs::browser;
 use crate::fs::transfer::{self, MAX_CHUNK};
@@ -23,6 +28,7 @@ pub struct HostCtx {
     pub root: PathBuf,
     pub locks: Arc<LockManager>,
     pub net: Arc<NetState>,
+    pub trust: Arc<TrustStore>,
     pub app: AppHandle,
 }
 
@@ -42,10 +48,19 @@ pub async fn run(ctx: Arc<HostCtx>, listener: TcpListener) {
     }
 }
 
-async fn authenticate(stream: TcpStream, pin: &str) -> AppResult<(SecureChannel, String)> {
-    let mut chan = accept_handshake(stream, pin).await?;
+/// Résultat d'une authentification réussie (par PIN ou par clé mémorisée).
+struct Auth {
+    chan: SecureChannel,
+    name: String,
+    scope: String,
+    write: bool,
+    grant: Option<PairingGrant>,
+    device_id: Option<String>,
+}
+
+async fn expect_hello(chan: &mut SecureChannel) -> AppResult<String> {
     match chan.recv::<Request>().await? {
-        Request::Hello { name } => Ok((chan, name)),
+        Request::Hello { name } => Ok(name),
         _ => Err(AppError::Net("première requête inattendue".into())),
     }
 }
@@ -59,36 +74,97 @@ fn clean_name(name: String) -> String {
     }
 }
 
-async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppResult<()> {
-    // Sans invitation active, on ferme sans rien répondre.
-    let Some(invitation) = ctx.net.begin_attempt() else {
-        return Ok(());
-    };
+async fn authenticate(mut stream: TcpStream, ctx: &HostCtx) -> AppResult<Auth> {
+    let (mode, payload) = read_first_frame(&mut stream).await?;
+    match mode {
+        MODE_PIN => {
+            // Sans invitation active, la connexion est refusée.
+            let Some(invitation) = ctx.net.begin_attempt() else {
+                return Err(AppError::BadPin);
+            };
+            let mut chan = accept_pin_handshake(stream, &payload, &invitation.pin).await?;
+            let name = clean_name(expect_hello(&mut chan).await?);
 
-    let (mut chan, name) = match tokio::time::timeout(
-        Duration::from_secs(15),
-        authenticate(stream, &invitation.pin),
-    )
-    .await
-    {
+            // PIN correct : l'invitation est consommée.
+            ctx.net.clear_invitation();
+
+            let grant = if invitation.remember {
+                let device_id = Uuid::new_v4().to_string();
+                let key = to_hex(&random32());
+                ctx.trust.add(TrustedDevice {
+                    device_id: device_id.clone(),
+                    name: name.clone(),
+                    key: key.clone(),
+                    scope: invitation.scope.clone(),
+                    write: invitation.write,
+                    created: now_secs(),
+                    last_seen: now_secs(),
+                });
+                Some(PairingGrant { device_id, key })
+            } else {
+                None
+            };
+            let device_id = grant.as_ref().map(|g| g.device_id.clone());
+
+            Ok(Auth {
+                chan,
+                name,
+                scope: invitation.scope,
+                write: invitation.write,
+                grant,
+                device_id,
+            })
+        }
+        MODE_RESUME => {
+            let (device_id, nonce_guest) = parse_resume(&payload)?;
+            let Some(device) = ctx.trust.get(&device_id) else {
+                return Err(AppError::BadPin);
+            };
+            let key = key_from_hex(&device.key)
+                .ok_or_else(|| AppError::Net("clé mémorisée illisible".into()))?;
+            let mut chan = accept_resume_handshake(stream, &key, &nonce_guest).await?;
+            // Le message de bienvenue ne se déchiffre que si l'invité possède la clé.
+            let _guest_name = expect_hello(&mut chan).await?;
+            ctx.trust.touch(&device_id);
+            Ok(Auth {
+                chan,
+                name: device.name,
+                scope: device.scope,
+                write: device.write,
+                grant: None,
+                device_id: Some(device_id),
+            })
+        }
+        _ => Err(AppError::Net("mode de connexion inconnu".into())),
+    }
+}
+
+async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppResult<()> {
+    let auth = match tokio::time::timeout(Duration::from_secs(15), authenticate(stream, &ctx)).await {
         Ok(result) => result?,
         Err(_) => return Err(AppError::Net("authentification trop longue".into())),
     };
-
-    // PIN correct : l'invitation est consommée.
-    ctx.net.clear_invitation();
+    let Auth {
+        mut chan,
+        name,
+        scope,
+        write,
+        grant,
+        device_id,
+    } = auth;
 
     let guest = GuestInfo {
         id: Uuid::new_v4().to_string(),
-        name: clean_name(name),
-        scope: invitation.scope.clone(),
-        write: invitation.write,
+        name,
+        scope,
+        write,
         address: addr.to_string(),
+        device_id,
     };
     ctx.net.add_guest(guest.clone());
     let _ = ctx.app.emit("guests-changed", ());
 
-    let result = serve(&mut chan, &ctx, &guest).await;
+    let result = serve(&mut chan, &ctx, &guest, grant).await;
 
     ctx.net.remove_guest(&guest.id);
     ctx.locks.release_all(&guest.name);
@@ -97,10 +173,17 @@ async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppRe
     result
 }
 
-async fn serve(chan: &mut SecureChannel, ctx: &HostCtx, guest: &GuestInfo) -> AppResult<()> {
+async fn serve(
+    chan: &mut SecureChannel,
+    ctx: &HostCtx,
+    guest: &GuestInfo,
+    grant: Option<PairingGrant>,
+) -> AppResult<()> {
     chan.send(&Response::Welcome {
+        host_id: ctx.net.host_id.clone(),
         host_name: ctx.net.host_name.clone(),
         write: guest.write,
+        pairing: grant,
     })
     .await?;
 
@@ -109,6 +192,19 @@ async fn serve(chan: &mut SecureChannel, ctx: &HostCtx, guest: &GuestInfo) -> Ap
             Ok(req) => req,
             Err(_) => return Ok(()),
         };
+
+        // Un appareil révoqué perd l'accès dès sa prochaine requête.
+        if let Some(id) = &guest.device_id {
+            if ctx.trust.get(id).is_none() {
+                let _ = chan
+                    .send(&Response::Error {
+                        message: "Accès révoqué par l'hôte".into(),
+                    })
+                    .await;
+                return Ok(());
+            }
+        }
+
         let resp = match req {
             Request::Bye => return Ok(()),
             Request::Hello { .. } => Response::Error {
