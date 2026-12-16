@@ -38,6 +38,10 @@ pub fn machine_name() -> String {
 
 /// Dossier de données persistantes (identité, appareils mémorisés).
 pub fn data_dir() -> PathBuf {
+    // Permet de lancer une seconde instance de test avec sa propre identité.
+    if let Some(custom) = std::env::var_os("LAN_EXPLORER_DATA") {
+        return PathBuf::from(custom);
+    }
     let base = if cfg!(target_os = "windows") {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
