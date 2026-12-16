@@ -11,6 +11,7 @@ import { FileGrid } from "./components/explorer/FileGrid";
 import { FileList } from "./components/explorer/FileList";
 import { ContextMenu, type MenuState } from "./components/explorer/ContextMenu";
 import { InviteDialog } from "./components/dialogs/InviteDialog";
+import { BackupsDialog } from "./components/dialogs/BackupsDialog";
 import { PropertiesDialog } from "./components/dialogs/properties/PropertiesDialog";
 
 type Props = {
@@ -39,6 +40,7 @@ export function Workspace({
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [backupsOpen, setBackupsOpen] = useState(false);
   const [propsPath, setPropsPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -182,7 +184,7 @@ export function Workspace({
         onSelectSession={onSelectSession}
         onLeave={onLeave}
         onSessions={onOpenJoin}
-        onBackups={() => setNotice("Mes Backups : disponible en phase 3.")}
+        onBackups={() => setBackupsOpen(true)}
       />
       <div className="main">
         <Toolbar
@@ -198,7 +200,7 @@ export function Workspace({
           viewMode={viewMode}
           onViewMode={setViewMode}
           onInvite={() => setInviteOpen(true)}
-          onBackup={() => setNotice("Backup : disponible en phase 3.")}
+          onBackup={() => setBackupsOpen(true)}
         />
         <h1 className="path-title">{title}</h1>
         <main
@@ -245,6 +247,14 @@ export function Workspace({
         />
       )}
       {inviteOpen && <InviteDialog currentPath={session ? "" : path} onClose={() => setInviteOpen(false)} />}
+      {backupsOpen && (
+        <BackupsDialog
+          session={session}
+          sessionName={sessionName}
+          path={path}
+          onClose={() => setBackupsOpen(false)}
+        />
+      )}
       {propsPath !== null && (
         <PropertiesDialog
           path={propsPath}

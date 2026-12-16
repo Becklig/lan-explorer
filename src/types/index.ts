@@ -80,3 +80,66 @@ export type TrustedInfo = {
   created: number;
   lastSeen: number;
 };
+
+export type BackupJobInfo = {
+  id: string;
+  kind: string;
+  name: string;
+  hostId: string;
+  hostName: string;
+  source: string;
+  keep: number;
+  created: number;
+  lastRun: number | null;
+  lastError: string | null;
+  connected: boolean;
+  running: boolean;
+};
+
+export type SnapshotSummary = {
+  id: string;
+  created: number;
+  label: string;
+  source: string;
+  files: number;
+  bytes: number;
+  newBytes: number;
+};
+
+export type BackupRunResult = {
+  snapshotId: string;
+  files: number;
+  bytes: number;
+  newBytes: number;
+  skipped: number;
+};
+
+export type BackupProgress = {
+  jobId: string;
+  phase: string;
+  doneFiles: number;
+  totalFiles: number;
+  doneBytes: number;
+  totalBytes: number;
+  current: string;
+};
+
+export type BackupFinished = { jobId: string; ok: boolean; message: string };
+
+export type FileVersion = {
+  snapshotId: string;
+  created: number;
+  size: number;
+  modified: number | null;
+  isDir: boolean;
+};
+
+export type BackupStatus = {
+  covered: boolean;
+  jobId: string | null;
+  jobName: string | null;
+  lastRun: number | null;
+  connected: boolean;
+  relPath: string;
+  versions: FileVersion[];
+};

@@ -2,7 +2,9 @@
 // Phase 2 : réseau LAN (mDNS, invitation par PIN, canal chiffré, permissions).
 // Phase 2b : ouverture de fichiers, cache LRU, envoi des modifications.
 // Phase 2c : appareils mémorisés (reconnexion sans PIN, révocation).
-// À venir : backup (fastcdc + zstd), QUIC.
+// Phase 3a : backups Parachute (blocs dédupliqués, compression, chiffrement, snapshots).
+// À venir : Coffre-fort, QUIC.
+mod backup;
 mod cache;
 mod commands;
 mod crypto;
@@ -58,6 +60,14 @@ pub fn run() {
             commands::session_cmds::list_guests,
             commands::session_cmds::list_trusted,
             commands::session_cmds::revoke_device,
+            commands::backup_cmds::list_backups,
+            commands::backup_cmds::create_backup,
+            commands::backup_cmds::run_backup,
+            commands::backup_cmds::delete_backup,
+            commands::backup_cmds::list_snapshots,
+            commands::backup_cmds::restore_snapshot,
+            commands::backup_cmds::delete_snapshot,
+            commands::backup_cmds::backup_status,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");

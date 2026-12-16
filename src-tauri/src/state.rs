@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
+use crate::backup::jobs::JobStore;
 use crate::locking::LockManager;
 use crate::network::session::NetState;
 use crate::network::trust::{KnownHosts, TrustStore};
@@ -22,6 +23,8 @@ pub struct AppState {
     pub trust: Arc<TrustStore>,
     /// Hôtes auxquels je peux me reconnecter sans PIN.
     pub known: Arc<KnownHosts>,
+    /// Backups configurés sur ce PC.
+    pub jobs: Arc<JobStore>,
 }
 
 pub fn machine_name() -> String {
@@ -36,7 +39,7 @@ pub fn machine_name() -> String {
         .unwrap_or_else(|| "Mon PC".to_string())
 }
 
-/// Dossier de données persistantes (identité, appareils mémorisés).
+/// Dossier de données persistantes (identité, appareils mémorisés, backups).
 pub fn data_dir() -> PathBuf {
     // Permet de lancer une seconde instance de test avec sa propre identité.
     if let Some(custom) = std::env::var_os("LAN_EXPLORER_DATA") {
@@ -88,6 +91,7 @@ impl AppState {
             cache_limit: AtomicU64::new(DEFAULT_CACHE_LIMIT),
             trust: Arc::new(TrustStore::load(dir.join("trusted-devices.json"))),
             known: Arc::new(KnownHosts::load(dir.join("known-hosts.json"))),
+            jobs: Arc::new(JobStore::load(dir.join("backup-jobs.json"))),
         }
     }
 }

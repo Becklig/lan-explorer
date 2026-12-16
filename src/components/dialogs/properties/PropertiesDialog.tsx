@@ -81,7 +81,7 @@ export function PropertiesDialog({ path, session, canWrite, onClose, onChanged }
             }}
           />
         )}
-        {props && tab === "backup" && <BackupTab />}
+        {props && tab === "backup" && <BackupTab path={props.path} session={session} isDir={props.isDir} />}
         {props && tab === "access" && <AccessTab session={session} canWrite={canWrite} />}
       </div>
     </Modal>

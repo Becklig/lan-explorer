@@ -1,3 +1,4 @@
+pub mod backup_cmds;
 pub mod file_cmds;
 pub mod fs_cmds;
 pub mod properties_cmds;

@@ -10,6 +10,10 @@ import type {
   RemoteSummary,
   SessionInfo,
   TrustedInfo,
+  BackupJobInfo,
+  BackupRunResult,
+  BackupStatus,
+  SnapshotSummary,
 } from "../types";
 
 /** `session` = identifiant d'une connexion distante, null pour le disque local. */
@@ -48,4 +52,17 @@ export const api = {
   listGuests: () => invoke<GuestInfo[]>("list_guests"),
   listTrusted: () => invoke<TrustedInfo[]>("list_trusted"),
   revokeDevice: (deviceId: string) => invoke<boolean>("revoke_device", { deviceId }),
+
+  listBackups: () => invoke<BackupJobInfo[]>("list_backups"),
+  createBackup: (session: string, path: string, keep: number | null) =>
+    invoke<BackupJobInfo>("create_backup", { session, path, keep }),
+  runBackup: (jobId: string) => invoke<BackupRunResult>("run_backup", { jobId }),
+  deleteBackup: (jobId: string) => invoke<void>("delete_backup", { jobId }),
+  listSnapshots: (jobId: string) => invoke<SnapshotSummary[]>("list_snapshots", { jobId }),
+  restoreSnapshot: (jobId: string, snapshotId: string, only: string | null) =>
+    invoke<string>("restore_snapshot", { jobId, snapshotId, only }),
+  deleteSnapshot: (jobId: string, snapshotId: string) =>
+    invoke<void>("delete_snapshot", { jobId, snapshotId }),
+  backupStatus: (session: string | null, path: string) =>
+    invoke<BackupStatus>("backup_status", { session, path }),
 };
