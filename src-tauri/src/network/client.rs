@@ -34,7 +34,7 @@ async fn finish(mut chan: SecureChannel, my_name: &str, address: &str) -> AppRes
             write,
             pairing,
         } => Ok(Connected {
-            session: RemoteSession::new(host_name, address.to_string(), write, chan),
+            session: RemoteSession::new(host_id.clone(), host_name, address.to_string(), write, chan),
             host_id,
             grant: pairing,
         }),

@@ -53,6 +53,7 @@ pub struct RemoteSummary {
 /// Connexion de MON application vers le disque d'un hôte.
 pub struct RemoteSession {
     pub id: String,
+    pub host_id: String,
     pub name: String,
     pub address: String,
     pub write: bool,
@@ -60,9 +61,16 @@ pub struct RemoteSession {
 }
 
 impl RemoteSession {
-    pub fn new(name: String, address: String, write: bool, chan: SecureChannel) -> Self {
+    pub fn new(
+        host_id: String,
+        name: String,
+        address: String,
+        write: bool,
+        chan: SecureChannel,
+    ) -> Self {
         Self {
             id: Uuid::new_v4().to_string(),
+            host_id,
             name,
             address,
             write,
@@ -179,6 +187,14 @@ impl NetState {
     }
     pub fn get_remote(&self, id: &str) -> Option<Arc<RemoteSession>> {
         self.remotes.lock().unwrap().get(id).cloned()
+    }
+    pub fn find_remote_by_host(&self, host_id: &str) -> Option<Arc<RemoteSession>> {
+        self.remotes
+            .lock()
+            .unwrap()
+            .values()
+            .find(|s| s.host_id == host_id)
+            .cloned()
     }
     pub fn remove_remote(&self, id: &str) -> Option<Arc<RemoteSession>> {
         self.remotes.lock().unwrap().remove(id)

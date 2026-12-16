@@ -29,7 +29,7 @@ pub fn key_from_hex(text: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -42,14 +42,14 @@ fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn load_list<T: DeserializeOwned>(path: &Path) -> Vec<T> {
+pub fn load_list<T: DeserializeOwned>(path: &Path) -> Vec<T> {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default()
 }
 
-fn save_list<T: Serialize>(path: &Path, list: &[T]) {
+pub fn save_list<T: Serialize>(path: &Path, list: &[T]) {
     if let Ok(json) = serde_json::to_vec_pretty(list) {
         let _ = write_private(path, &json);
     }
