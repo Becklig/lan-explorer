@@ -251,6 +251,7 @@ export function Workspace({
         <BackupsDialog
           session={session}
           sessionName={sessionName}
+          sessions={sessions}
           path={path}
           onClose={() => setBackupsOpen(false)}
         />

@@ -66,6 +66,12 @@ pub struct TrustedDevice {
     pub key: String,
     pub scope: String,
     pub write: bool,
+    /// Coffre-fort autorisé pour cet appareil (anciens fichiers : faux).
+    #[serde(default)]
+    pub vault: bool,
+    /// Quota du coffre-fort en octets.
+    #[serde(default)]
+    pub quota: u64,
     pub created: u64,
     pub last_seen: u64,
 }
@@ -78,6 +84,8 @@ pub struct TrustedInfo {
     pub name: String,
     pub scope: String,
     pub write: bool,
+    pub vault: bool,
+    pub quota: u64,
     pub created: u64,
     pub last_seen: u64,
 }
@@ -140,6 +148,8 @@ impl TrustStore {
                 name: d.name.clone(),
                 scope: d.scope.clone(),
                 write: d.write,
+                vault: d.vault,
+                quota: d.quota,
                 created: d.created,
                 last_seen: d.last_seen,
             })

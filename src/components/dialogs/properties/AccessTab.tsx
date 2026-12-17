@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../../lib/tauri";
-import { formatDateShort } from "../../../lib/format";
+import { formatDateShort, formatSize } from "../../../lib/format";
 import { useTauriEvent } from "../../../hooks/useTauriEvent";
 import type { GuestInfo, TrustedInfo } from "../../../types";
 
@@ -12,11 +12,26 @@ const scopeLabel = (scope: string) => (scope === "" ? "Tout le disque" : scope);
 export function AccessTab({ session, canWrite }: Props) {
   const [guests, setGuests] = useState<GuestInfo[]>([]);
   const [trusted, setTrusted] = useState<TrustedInfo[]>([]);
+  const [used, setUsed] = useState<Record<string, number>>({});
+  const [confirm, setConfirm] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (session !== null) return;
     api.listGuests().then(setGuests).catch(() => setGuests([]));
-    api.listTrusted().then(setTrusted).catch(() => setTrusted([]));
+    api
+      .listTrusted()
+      .then((list) => {
+        setTrusted(list);
+        list
+          .filter((t) => t.vault)
+          .forEach((t) => {
+            api
+              .vaultUsage(t.deviceId)
+              .then((bytes) => setUsed((prev) => ({ ...prev, [t.deviceId]: bytes })))
+              .catch(() => undefined);
+          });
+      })
+      .catch(() => setTrusted([]));
   }, [session]);
 
   useEffect(() => {
@@ -62,16 +77,43 @@ export function AccessTab({ session, canWrite }: Props) {
               <small>
                 {scopeLabel(t.scope)} · {rights(t.write)} · dernière connexion {formatDateShort(t.lastSeen)}
               </small>
+              {t.vault && (
+                <small>
+                  Coffre-fort : {formatSize(used[t.deviceId] ?? 0)} utilisés sur {formatSize(t.quota)} (chiffré,
+                  illisible pour vous)
+                </small>
+              )}
             </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                void api.revokeDevice(t.deviceId).then(load);
-              }}
-            >
-              Révoquer
-            </button>
+            <div className="backup-actions">
+              {t.vault &&
+                (confirm === t.deviceId ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      void api.deleteVault(t.deviceId).then(() => {
+                        setConfirm(null);
+                        load();
+                      });
+                    }}
+                  >
+                    Confirmer : supprimer ses sauvegardes
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={() => setConfirm(t.deviceId)}>
+                    Supprimer ses sauvegardes
+                  </button>
+                ))}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  void api.revokeDevice(t.deviceId).then(load);
+                }}
+              >
+                Révoquer
+              </button>
+            </div>
           </li>
         ))}
       </ul>

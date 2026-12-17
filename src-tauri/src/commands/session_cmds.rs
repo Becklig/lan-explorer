@@ -210,6 +210,7 @@ pub fn create_invitation(
     scope: String,
     write: bool,
     remember: bool,
+    vault_mb: u64,
 ) -> AppResult<InvitationInfo> {
     let scope = scope.trim_matches('/').to_string();
     let full = browser::resolve(&state.root, &scope)?;
@@ -217,7 +218,7 @@ pub fn create_invitation(
         return Err(AppError::InvalidPath);
     }
 
-    let inv = invitation::new_invitation(scope, write, remember);
+    let inv = invitation::new_invitation(scope, write, remember, if remember { vault_mb } else { 0 });
     let pin = inv.pin.clone();
     state.net.set_invitation(inv);
 

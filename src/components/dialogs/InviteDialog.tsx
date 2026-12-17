@@ -5,16 +5,31 @@ import { Modal } from "../common/Modal";
 
 type Props = { currentPath: string; onClose: () => void };
 
+const VAULT_OPTIONS: { mb: number; label: string }[] = [
+  { mb: 0, label: "Désactivé" },
+  { mb: 100, label: "100 Mo (test)" },
+  { mb: 1024, label: "1 Go" },
+  { mb: 5120, label: "5 Go" },
+  { mb: 20480, label: "20 Go" },
+  { mb: 102400, label: "100 Go" },
+];
+
 export function InviteDialog({ currentPath, onClose }: Props) {
   const [scopeMode, setScopeMode] = useState<"all" | "folder">("all");
   const [write, setWrite] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [vaultMb, setVaultMb] = useState(0);
   const [invite, setInvite] = useState<InvitationInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const create = async () => {
     try {
-      const info = await api.createInvitation(scopeMode === "folder" ? currentPath : "", write, remember);
+      const info = await api.createInvitation(
+        scopeMode === "folder" ? currentPath : "",
+        write,
+        remember,
+        remember ? vaultMb : 0,
+      );
       setInvite(info);
       setError(null);
     } catch (e) {
@@ -53,6 +68,7 @@ export function InviteDialog({ currentPath, onClose }: Props) {
         <p className="muted center">
           Valable {Math.round(invite.expiresInSecs / 60)} minutes, utilisable une seule fois.
           {remember ? " L'appareil sera mémorisé (reconnexion sans PIN)." : ""}
+          {remember && vaultMb > 0 ? " Coffre-fort autorisé." : ""}
         </p>
       </Modal>
     );
@@ -62,7 +78,7 @@ export function InviteDialog({ currentPath, onClose }: Props) {
     <Modal
       title="Inviter un participant"
       subtitle="Par code PIN ou QR code"
-      width={520}
+      width={540}
       onClose={onClose}
       footer={
         <>
@@ -110,6 +126,26 @@ export function InviteDialog({ currentPath, onClose }: Props) {
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
           Mémoriser cet appareil (reconnexion sans nouveau PIN, révocable dans Propriétés → Accès)
         </label>
+      </fieldset>
+      <fieldset className="options">
+        <legend>Coffre-fort</legend>
+        <label className="check">
+          Espace offert à l'invité pour ses propres sauvegardes, chiffrées : vous ne pourrez pas les lire.
+        </label>
+        <select
+          className="vault-select"
+          value={remember ? vaultMb : 0}
+          disabled={!remember}
+          onChange={(e) => setVaultMb(Number(e.target.value))}
+          aria-label="Quota du Coffre-fort"
+        >
+          {VAULT_OPTIONS.map((o) => (
+            <option key={o.mb} value={o.mb}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {!remember && <p className="muted">Nécessite « Mémoriser cet appareil ».</p>}
       </fieldset>
       {error && <p className="error-text">{error}</p>}
     </Modal>

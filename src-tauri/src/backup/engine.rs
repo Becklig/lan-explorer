@@ -120,6 +120,7 @@ pub fn run(
     let mut tracker = Tracker::new(total_files, total_bytes, cb);
     tracker.emit("scan", true);
 
+    repo.load_index()?;
     let previous = repo.list_snapshots()?.into_iter().next();
     let prev: HashMap<&str, &Entry> = match &previous {
         Some(snapshot) => snapshot

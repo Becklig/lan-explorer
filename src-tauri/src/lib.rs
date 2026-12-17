@@ -2,7 +2,7 @@
 // Phase 2 : réseau LAN (mDNS, invitation par PIN, canal chiffré, permissions).
 // Phase 2b : ouverture de fichiers, cache LRU, envoi des modifications.
 // Phase 2c : appareils mémorisés (reconnexion sans PIN, révocation).
-// Phase 3a : backups Parachute (blocs dédupliqués, compression, chiffrement, snapshots).
+// Phase 3 : backups Parachute et Coffre-fort (blocs dédupliqués, compression, chiffrement, snapshots).
 // À venir : Coffre-fort, QUIC.
 mod backup;
 mod cache;
@@ -68,6 +68,10 @@ pub fn run() {
             commands::backup_cmds::restore_snapshot,
             commands::backup_cmds::delete_snapshot,
             commands::backup_cmds::backup_status,
+            commands::backup_cmds::create_vault_backup,
+            commands::backup_cmds::vault_info,
+            commands::backup_cmds::vault_usage,
+            commands::backup_cmds::delete_vault,
             commands::backup_cmds::open_backup_folder,
         ])
         .run(tauri::generate_context!())

@@ -18,6 +18,8 @@ pub struct Invitation {
     pub scope: String,
     pub write: bool,
     pub remember: bool,
+    pub vault: bool,
+    pub quota: u64,
     pub expires: Instant,
     pub attempts_left: u8,
 }
@@ -32,6 +34,8 @@ pub struct GuestInfo {
     pub write: bool,
     pub address: String,
     pub device_id: Option<String>,
+    pub vault: bool,
+    pub quota: u64,
 }
 
 #[derive(Clone)]

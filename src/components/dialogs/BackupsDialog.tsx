@@ -2,17 +2,27 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
 import { formatDate, formatSize } from "../../lib/format";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
-import type { BackupFinished, BackupJobInfo, BackupProgress, SnapshotSummary } from "../../types";
+import type {
+  BackupFinished,
+  BackupJobInfo,
+  BackupProgress,
+  RemoteSummary,
+  SnapshotSummary,
+  VaultInfo,
+} from "../../types";
 import { Modal } from "../common/Modal";
 
 type Props = {
   session: string | null;
   sessionName: string | null;
+  sessions: RemoteSummary[];
   path: string;
   onClose: () => void;
 };
 
-export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
+type VaultTarget = { session: RemoteSummary; info: VaultInfo };
+
+export function BackupsDialog({ session, sessionName, sessions, path, onClose }: Props) {
   const [jobs, setJobs] = useState<BackupJobInfo[]>([]);
   const [progress, setProgress] = useState<Record<string, BackupProgress>>({});
   const [openJob, setOpenJob] = useState<string | null>(null);
@@ -21,18 +31,46 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [targets, setTargets] = useState<VaultTarget[]>([]);
+  const [target, setTarget] = useState<string | null>(null);
 
   const loadJobs = useCallback(() => {
     api.listBackups().then(setJobs).catch(() => setJobs([]));
   }, []);
 
   const loadSnaps = useCallback((jobId: string) => {
-    api.listSnapshots(jobId).then(setSnaps).catch(() => setSnaps([]));
+    setError(null);
+    api
+      .listSnapshots(jobId)
+      .then(setSnaps)
+      .catch((e) => {
+        setSnaps([]);
+        setError(String(e));
+      });
   }, []);
 
   useEffect(() => {
     loadJobs();
   }, [loadJobs]);
+
+  // Sur le disque local : quels hôtes connectés acceptent mon Coffre-fort ?
+  useEffect(() => {
+    if (session !== null) return;
+    let cancelled = false;
+    Promise.all(
+      sessions.map((s) =>
+        api
+          .vaultInfo(s.id)
+          .then((info): VaultTarget => ({ session: s, info }))
+          .catch(() => null),
+      ),
+    ).then((list) => {
+      if (!cancelled) setTargets(list.filter((x): x is VaultTarget => x !== null));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, sessions]);
 
   useTauriEvent<BackupProgress>("backup-progress", (p) =>
     setProgress((prev) => ({ ...prev, [p.jobId]: p })),
@@ -62,13 +100,32 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
     loadJobs();
   };
 
-  const createHere = async () => {
+  const createParachute = async () => {
     if (session === null) return;
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
       const job = await api.createBackup(session, path, null);
+      loadJobs();
+      await run(job.id);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const allowed = targets.filter((t) => t.info.allowed);
+  const chosen = target ?? (allowed.length > 0 ? allowed[0].session.id : null);
+
+  const createVault = async () => {
+    if (chosen === null) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const job = await api.createVaultBackup(chosen, path, null);
       loadJobs();
       await run(job.id);
     } catch (e) {
@@ -125,8 +182,8 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
   return (
     <Modal
       title="Mes Backups"
-      subtitle="Parachute : copie chiffrée et versionnée sur ce PC"
-      width={680}
+      subtitle="Parachute : copie sur ce PC · Coffre-fort : copie chiffrée chez un hôte"
+      width={720}
       onClose={onClose}
       footer={
         <>
@@ -139,18 +196,53 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
     >
       {session !== null ? (
         <div className="backup-new">
-          <button type="button" className="btn primary" disabled={busy} onClick={() => void createHere()}>
-            Sauvegarder {here} de {sessionName ?? "l'hôte"}
+          <button type="button" className="btn primary" disabled={busy} onClick={() => void createParachute()}>
+            Parachute : sauvegarder {here} de {sessionName ?? "l'hôte"} sur ce PC
           </button>
           <p className="muted">
             Copie chiffrée et versionnée de ce dossier, conservée sur ce PC même si l'hôte s'éteint.
           </p>
         </div>
       ) : (
-        <p className="muted">
-          Pour créer un backup Parachute, connectez-vous au disque d'un hôte (Sessions actives), ouvrez le
-          dossier à protéger, puis cliquez sur « Backup ».
-        </p>
+        <div className="backup-new">
+          {allowed.length > 0 ? (
+            <>
+              <div className="vault-row">
+                <select
+                  className="vault-select"
+                  value={chosen ?? ""}
+                  onChange={(e) => setTarget(e.target.value)}
+                  aria-label="Hôte de destination"
+                >
+                  {allowed.map((t) => (
+                    <option key={t.session.id} value={t.session.id}>
+                      {t.session.name} ({formatSize(t.info.used)} / {formatSize(t.info.quota)})
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={busy || chosen === null || path === ""}
+                  onClick={() => void createVault()}
+                >
+                  Coffre-fort : sauvegarder {here} chez cet hôte
+                </button>
+              </div>
+              <p className="muted">
+                {path === ""
+                  ? "Ouvrez d'abord le dossier à sauvegarder dans le Disque Hôte (votre disque local)."
+                  : "Envoyé chiffré avec votre clé personnelle : l'hôte ne peut pas lire le contenu."}
+              </p>
+            </>
+          ) : (
+            <p className="muted">
+              Parachute : connectez-vous au disque d'un hôte, ouvrez un dossier, puis « Backup ». Coffre-fort :
+              il faut être connecté à un hôte qui l'autorise (option « Coffre-fort » de son invitation), puis
+              ouvrir un de vos dossiers locaux.
+            </p>
+          )}
+        </div>
       )}
 
       {message && <p className="notice-ok">{message}</p>}
@@ -160,11 +252,14 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
         {jobs.length === 0 && <li className="muted">Aucun backup configuré.</li>}
         {jobs.map((job) => {
           const p = progress[job.id];
+          const vault = job.kind === "vault";
           return (
             <li key={job.id} className="backup-job">
               <div className="backup-head">
                 <div className="backup-title">
-                  <strong>{job.name}</strong>
+                  <strong>
+                    {job.name} <span className="badge">{vault ? "Coffre-fort" : "Parachute"}</span>
+                  </strong>
                   <small>
                     {job.source === "" ? "Racine" : job.source} · dernière sauvegarde{" "}
                     {job.lastRun ? formatDate(job.lastRun) : "jamais"} ·{" "}
@@ -182,22 +277,30 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
                   >
                     Sauvegarder maintenant
                   </button>
-                  <button type="button" className="btn" onClick={() => toggleVersions(job.id)}>
-                    Versions
-                  </button>
                   <button
                     type="button"
                     className="btn"
-                    title="Ouvre le dossier des données chiffrées"
-                    onClick={() => {
-                      void api
-                        .openBackupFolder(job.id)
-                        .then((p) => setMessage(`Données chiffrées : ${p}`))
-                        .catch((e) => setError(String(e)));
-                    }}
+                    disabled={vault && !job.connected}
+                    title={vault && !job.connected ? "Connectez-vous à l'hôte pour accéder à votre coffre-fort" : ""}
+                    onClick={() => toggleVersions(job.id)}
                   >
-                    Emplacement
+                    Versions
                   </button>
+                  {!vault && (
+                    <button
+                      type="button"
+                      className="btn"
+                      title="Ouvre le dossier des données chiffrées"
+                      onClick={() => {
+                        void api
+                          .openBackupFolder(job.id)
+                          .then((p) => setMessage(`Données chiffrées : ${p}`))
+                          .catch((e) => setError(String(e)));
+                      }}
+                    >
+                      Emplacement
+                    </button>
+                  )}
                   {confirmDelete === job.id ? (
                     <button type="button" className="btn" onClick={() => void removeJob(job.id)}>
                       Confirmer : tout supprimer

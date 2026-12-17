@@ -1,6 +1,7 @@
 //! Dépôt de sauvegarde chiffré : blocs dédupliqués + snapshots.
 //! Tout ce qui part vers le stockage est compressé (zstd) puis chiffré (ChaCha20-Poly1305).
 use std::collections::HashSet;
+use std::sync::Mutex;
 
 use chacha20poly1305::aead::{Aead, KeyInit};
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
@@ -37,7 +38,7 @@ fn seal(key: &[u8; 32], nonce: &[u8], plain: &[u8]) -> AppResult<Vec<u8>> {
 fn open(key: &[u8; 32], nonce: &[u8], data: &[u8]) -> AppResult<Vec<u8>> {
     ChaCha20Poly1305::new(Key::from_slice(key))
         .decrypt(Nonce::from_slice(nonce), data)
-        .map_err(|_| AppError::Remote("Données illisibles : clé incorrecte ou dépôt corrompu".into()))
+        .map_err(|_| AppError::Remote("Données illisibles : clé incorrecte ou dépôt altéré".into()))
 }
 
 fn hex_decode(text: &str) -> Option<Vec<u8>> {
@@ -52,6 +53,9 @@ fn hex_decode(text: &str) -> Option<Vec<u8>> {
 pub struct Repo {
     store: Box<dyn BlobStore>,
     keys: Keys,
+    /// Liste des blocs déjà présents, chargée une fois par sauvegarde (évite un aller-retour
+    /// réseau par bloc avec un stockage distant).
+    index: Mutex<Option<HashSet<String>>>,
 }
 
 impl Repo {
@@ -59,10 +63,20 @@ impl Repo {
         Self {
             store,
             keys: Keys::from_master(master),
+            index: Mutex::new(None),
         }
     }
 
+    pub fn load_index(&self) -> AppResult<()> {
+        let names = self.store.list(Kind::Chunk)?;
+        *self.index.lock().unwrap() = Some(names.into_iter().collect());
+        Ok(())
+    }
+
     pub fn has_chunk(&self, id: &str) -> bool {
+        if let Some(set) = self.index.lock().unwrap().as_ref() {
+            return set.contains(id);
+        }
         self.store.has(Kind::Chunk, id).unwrap_or(false)
     }
 
@@ -72,13 +86,16 @@ impl Repo {
     pub fn put_chunk(&self, plain: &[u8]) -> AppResult<(String, Option<u64>)> {
         let hash = blake3::keyed_hash(&self.keys.id_key, plain);
         let id = hash.to_hex().to_string();
-        if self.store.has(Kind::Chunk, &id)? {
+        if self.has_chunk(&id) {
             return Ok((id, None));
         }
         // Le nonce est dérivé du contenu : même contenu, même chiffré ; contenus différents,
         // nonces différents.
         let sealed = seal(&self.keys.data_key, &hash.as_bytes()[..12], &compress(plain)?)?;
         self.store.put(Kind::Chunk, &id, &sealed)?;
+        if let Some(set) = self.index.lock().unwrap().as_mut() {
+            set.insert(id.clone());
+        }
         Ok((id, Some(sealed.len() as u64)))
     }
 
@@ -88,7 +105,7 @@ impl Repo {
         let plain = decompress(&open(&self.keys.data_key, &nonce, &data)?)?;
         let check = blake3::keyed_hash(&self.keys.id_key, &plain).to_hex();
         if check.as_str() != id {
-            return Err(AppError::Remote("Bloc corrompu dans le dépôt".into()));
+            return Err(AppError::Remote("Bloc altéré dans le dépôt".into()));
         }
         Ok(plain)
     }
@@ -142,6 +159,8 @@ impl Repo {
                 removed += 1;
             }
         }
+        // L'index mémorisé n'est plus à jour.
+        *self.index.lock().unwrap() = None;
         Ok(removed)
     }
 }

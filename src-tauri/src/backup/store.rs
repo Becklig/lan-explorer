@@ -41,6 +41,12 @@ impl LocalBlobStore {
         Self { dir }
     }
 
+    /// Taille stockée d'un blob (pour le calcul du quota).
+    pub fn size(&self, kind: Kind, name: &str) -> Option<u64> {
+        let path = self.path(kind, name).ok()?;
+        fs::metadata(path).ok().map(|m| m.len())
+    }
+
     fn path(&self, kind: Kind, name: &str) -> AppResult<PathBuf> {
         if !valid_name(kind, name) {
             return Err(AppError::InvalidPath);

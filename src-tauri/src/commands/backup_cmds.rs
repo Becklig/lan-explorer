@@ -3,19 +3,23 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
+use tokio::runtime::Handle;
 use uuid::Uuid;
 
+use super::file_cmds::cache_root;
 use super::fs_cmds::remote_call;
 use crate::backup::engine::{self, Progress};
 use crate::backup::jobs::{BackupJob, JobStore};
+use crate::backup::remote_store::RemoteBlobStore;
 use crate::backup::repo::Repo;
-use crate::backup::snapshot::{FileVersion, SnapshotSummary};
-use crate::backup::source::RemoteSource;
-use crate::backup::store::LocalBlobStore;
+use crate::backup::snapshot::{FileVersion, Snapshot, SnapshotSummary};
+use crate::backup::source::{LocalSource, RemoteSource, Source};
+use crate::backup::store::{BlobStore, LocalBlobStore};
+use crate::backup::vault;
 use crate::cache::lru::file_name_of;
 use crate::crypto::keys::random32;
 use crate::error::{AppError, AppResult};
-use crate::fs::opener;
+use crate::fs::{browser, opener};
 use crate::network::permissions::strip_scope;
 use crate::network::protocol::{Request, Response};
 use crate::network::trust::{key_from_hex, now_secs, to_hex};
@@ -76,9 +80,20 @@ pub struct BackupStatus {
     pub job_id: Option<String>,
     pub job_name: Option<String>,
     pub last_run: Option<u64>,
+    /// Le dépôt est accessible (toujours vrai pour le Parachute ; pour le Coffre-fort, l'hôte
+    /// doit être connecté).
     pub connected: bool,
     pub rel_path: String,
     pub versions: Vec<FileVersion>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VaultInfo {
+    pub allowed: bool,
+    pub used: u64,
+    pub quota: u64,
+    pub message: Option<String>,
 }
 
 /// Libère l'état « en cours » même en cas d'erreur.
@@ -117,11 +132,23 @@ fn job_or_err(state: &AppState, id: &str) -> AppResult<BackupJob> {
         .ok_or_else(|| AppError::Remote("Backup introuvable".into()))
 }
 
-fn open_repo(job: &BackupJob) -> AppResult<Repo> {
+/// Ouvre le dépôt d'un backup : un dossier local (Parachute) ou le stockage chez l'hôte
+/// (Coffre-fort). À appeler depuis une commande asynchrone.
+fn open_repo(state: &AppState, job: &BackupJob) -> AppResult<Repo> {
     let master = key_from_hex(&job.key)
         .ok_or_else(|| AppError::Remote("Clé de backup illisible".into()))?;
-    let dir = data_dir().join("backups").join(&job.id);
-    Ok(Repo::new(Box::new(LocalBlobStore::new(dir)), &master))
+    let store: Box<dyn BlobStore> = if job.kind == "vault" {
+        let session = state.net.find_remote_by_host(&job.host_id).ok_or_else(|| {
+            AppError::Remote(format!(
+                "Connectez-vous d'abord à « {} » : votre coffre-fort est stocké chez lui",
+                job.host_name
+            ))
+        })?;
+        Box::new(RemoteBlobStore::new(Handle::current(), session, job.id.clone()))
+    } else {
+        Box::new(LocalBlobStore::new(data_dir().join("backups").join(&job.id)))
+    };
+    Ok(Repo::new(store, &master))
 }
 
 fn progress_payload(job_id: &str, p: &Progress) -> ProgressPayload {
@@ -150,6 +177,10 @@ fn covers(source: &str, path: &str) -> bool {
     source.is_empty() || path == source || path.starts_with(&format!("{source}/"))
 }
 
+fn unexpected() -> AppError {
+    AppError::Remote("Réponse inattendue de l'hôte".into())
+}
+
 #[tauri::command]
 pub fn list_backups(state: State<'_, AppState>) -> Vec<BackupJobInfo> {
     let mut list: Vec<BackupJobInfo> = state.jobs.list().iter().map(|j| info(&state, j)).collect();
@@ -172,7 +203,7 @@ pub async fn create_backup(
 
     let props = match remote_call(&state, &session, Request::Properties { path: path.clone() }).await? {
         Response::Props { props } => props,
-        _ => return Err(AppError::Remote("Réponse inattendue de l'hôte".into())),
+        _ => return Err(unexpected()),
     };
     if !props.is_dir {
         return Err(AppError::Remote("Seuls les dossiers peuvent être sauvegardés".into()));
@@ -191,6 +222,78 @@ pub async fn create_backup(
         id: Uuid::new_v4().to_string(),
         kind: "parachute".into(),
         name: format!("{folder} ({})", remote.name),
+        host_id: remote.host_id.clone(),
+        host_name: remote.name.clone(),
+        source: path,
+        key: to_hex(&random32()),
+        keep: keep.unwrap_or(10).clamp(1, 100),
+        created: now_secs(),
+        last_run: None,
+        last_error: None,
+    };
+    state.jobs.add(job.clone());
+    Ok(info(&state, &job))
+}
+
+/// L'hôte accepte-t-il mon Coffre-fort ? Quel quota, quel espace utilisé ?
+#[tauri::command]
+pub async fn vault_info(state: State<'_, AppState>, session: String) -> AppResult<VaultInfo> {
+    match remote_call(&state, &session, Request::VaultUsage).await {
+        Ok(Response::Usage { used, quota }) => Ok(VaultInfo {
+            allowed: true,
+            used,
+            quota,
+            message: None,
+        }),
+        Ok(_) => Err(unexpected()),
+        Err(AppError::Remote(message)) => Ok(VaultInfo {
+            allowed: false,
+            used: 0,
+            quota: 0,
+            message: Some(message),
+        }),
+        Err(e) => Err(e),
+    }
+}
+
+/// Configure un backup « Coffre-fort » : un dossier de CE PC (chemin relatif au disque personnel)
+/// sauvegardé chiffré chez l'hôte auquel on est connecté.
+#[tauri::command]
+pub async fn create_vault_backup(
+    state: State<'_, AppState>,
+    session: String,
+    path: String,
+    keep: Option<u32>,
+) -> AppResult<BackupJobInfo> {
+    let remote = state
+        .net
+        .get_remote(&session)
+        .ok_or_else(|| AppError::Remote("Session introuvable ou fermée".into()))?;
+
+    // L'hôte doit avoir autorisé le Coffre-fort pour cet appareil.
+    match remote_call(&state, &session, Request::VaultUsage).await? {
+        Response::Usage { .. } => {}
+        _ => return Err(unexpected()),
+    }
+
+    let full = browser::resolve(&state.root, &path)?;
+    if !full.is_dir() {
+        return Err(AppError::Remote("Seuls les dossiers peuvent être sauvegardés".into()));
+    }
+
+    if let Some(existing) = state.jobs.find("vault", &remote.host_id, &path) {
+        return Ok(info(&state, &existing));
+    }
+
+    let folder = if path.is_empty() {
+        "Disque local".to_string()
+    } else {
+        file_name_of(&path)
+    };
+    let job = BackupJob {
+        id: Uuid::new_v4().to_string(),
+        kind: "vault".into(),
+        name: format!("{folder} → {}", remote.name),
         host_id: remote.host_id.clone(),
         host_name: remote.name.clone(),
         source: path,
@@ -226,20 +329,33 @@ pub async fn run_backup(
         id: job_id.clone(),
     };
 
-    let repo = open_repo(&job)?;
-    let handle = tokio::runtime::Handle::current();
+    let repo = open_repo(&state, &job)?;
+    let handle = Handle::current();
     let app_cb = app.clone();
     let id_cb = job_id.clone();
+    let kind = job.kind.clone();
     let label = job.name.clone();
     let source_path = job.source.clone();
     let keep = job.keep as usize;
+    let root = state.root.clone();
+    // Ne jamais sauvegarder les données de l'application elle-même.
+    let excludes = vec![
+        data_dir(),
+        state.root.join("Restaurations LAN Explorer"),
+        cache_root(&app)?,
+    ];
 
-    let outcome = tokio::task::spawn_blocking(move || {
-        let source = RemoteSource::new(handle, session, source_path.clone());
+    let outcome = tokio::task::spawn_blocking(move || -> AppResult<Snapshot> {
+        let source: Box<dyn Source> = if kind == "vault" {
+            let dir = browser::resolve(&root, &source_path)?;
+            Box::new(LocalSource::new(dir, excludes))
+        } else {
+            Box::new(RemoteSource::new(handle, session, source_path.clone()))
+        };
         let mut cb = |p: &Progress| {
             let _ = app_cb.emit("backup-progress", progress_payload(&id_cb, p));
         };
-        engine::run(&repo, &source, &label, &source_path, keep, &mut cb)
+        engine::run(&repo, source.as_ref(), &label, &source_path, keep, &mut cb)
     })
     .await
     .map_err(join_err)?;
@@ -278,13 +394,25 @@ pub async fn run_backup(
     }
 }
 
-/// Supprime le backup, ses snapshots, ses données et sa clé.
+/// Supprime le backup, ses snapshots, ses données et sa clé. Pour un Coffre-fort, les données
+/// stockées chez l'hôte sont aussi supprimées si l'hôte est connecté.
 #[tauri::command]
 pub async fn delete_backup(state: State<'_, AppState>, job_id: String) -> AppResult<()> {
     if state.jobs.is_running(&job_id) {
         return Err(AppError::Remote("Ce backup est en cours d'exécution".into()));
     }
-    if let Some(job) = state.jobs.remove(&job_id) {
+    let Some(job) = state.jobs.remove(&job_id) else {
+        return Ok(());
+    };
+    if job.kind == "vault" {
+        if let Some(session) = state.net.find_remote_by_host(&job.host_id) {
+            let _ = session
+                .request(&Request::VaultDeleteRepo {
+                    repo: job.id.clone(),
+                })
+                .await;
+        }
+    } else {
         let dir = data_dir().join("backups").join(&job.id);
         let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(dir)).await;
     }
@@ -297,7 +425,7 @@ pub async fn list_snapshots(
     job_id: String,
 ) -> AppResult<Vec<SnapshotSummary>> {
     let job = job_or_err(&state, &job_id)?;
-    let repo = open_repo(&job)?;
+    let repo = open_repo(&state, &job)?;
     let snapshots = tokio::task::spawn_blocking(move || repo.list_snapshots())
         .await
         .map_err(join_err)??;
@@ -305,7 +433,7 @@ pub async fn list_snapshots(
 }
 
 /// Restaure un snapshot (ou seulement `only`) dans « Restaurations LAN Explorer » et ouvre le
-/// dossier. Ne nécessite pas que l'hôte soit connecté.
+/// dossier. Parachute : ne nécessite pas l'hôte. Coffre-fort : l'hôte doit être connecté.
 #[tauri::command]
 pub async fn restore_snapshot(
     app: AppHandle,
@@ -315,7 +443,7 @@ pub async fn restore_snapshot(
     only: Option<String>,
 ) -> AppResult<String> {
     let job = job_or_err(&state, &job_id)?;
-    let repo = open_repo(&job)?;
+    let repo = open_repo(&state, &job)?;
     let base = state
         .root
         .join("Restaurations LAN Explorer")
@@ -355,7 +483,7 @@ pub async fn delete_snapshot(
     snapshot_id: String,
 ) -> AppResult<()> {
     let job = job_or_err(&state, &job_id)?;
-    let repo = open_repo(&job)?;
+    let repo = open_repo(&state, &job)?;
     tokio::task::spawn_blocking(move || -> AppResult<()> {
         repo.delete_snapshot(&snapshot_id)?;
         repo.prune()?;
@@ -366,7 +494,9 @@ pub async fn delete_snapshot(
     Ok(())
 }
 
-/// Statut de sauvegarde d'un fichier ou dossier consulté dans une session, avec son historique.
+/// Statut de sauvegarde d'un fichier ou dossier, avec son historique :
+/// - consulté dans une session : backups Parachute de cet hôte ;
+/// - consulté sur ce PC : backups Coffre-fort de ce dossier.
 #[tauri::command]
 pub async fn backup_status(
     state: State<'_, AppState>,
@@ -382,9 +512,15 @@ pub async fn backup_status(
         rel_path: String::new(),
         versions: vec![],
     };
-    let Some(id) = session else { return Ok(empty) };
-    let Some(remote) = state.net.get_remote(&id) else {
-        return Ok(empty);
+
+    let (kind, host_filter) = match &session {
+        Some(id) => {
+            let Some(remote) = state.net.get_remote(id) else {
+                return Ok(empty);
+            };
+            ("parachute", Some(remote.host_id.clone()))
+        }
+        None => ("vault", None),
     };
 
     // Le backup le plus précis (dossier source le plus profond) qui contient ce chemin.
@@ -392,33 +528,66 @@ pub async fn backup_status(
         .jobs
         .list()
         .into_iter()
-        .filter(|j| j.kind == "parachute" && j.host_id == remote.host_id && covers(&j.source, &path))
+        .filter(|j| {
+            j.kind == kind
+                && covers(&j.source, &path)
+                && host_filter.as_ref().map_or(true, |h| &j.host_id == h)
+        })
         .max_by_key(|j| j.source.len());
     let Some(job) = job else { return Ok(empty) };
 
     let rel_path = strip_scope(&job.source, &path);
-    let repo = open_repo(&job)?;
-    let rel = rel_path.clone();
-    let versions = tokio::task::spawn_blocking(move || engine::file_versions(&repo, &rel, 30))
-        .await
-        .map_err(join_err)??;
+    let accessible = job.kind == "parachute" || state.net.find_remote_by_host(&job.host_id).is_some();
+    let versions = if accessible {
+        let repo = open_repo(&state, &job)?;
+        let rel = rel_path.clone();
+        tokio::task::spawn_blocking(move || engine::file_versions(&repo, &rel, 30))
+            .await
+            .map_err(join_err)??
+    } else {
+        vec![]
+    };
 
     Ok(BackupStatus {
         covered: true,
         job_id: Some(job.id.clone()),
         job_name: Some(job.name.clone()),
         last_run: job.last_run,
-        connected: true,
+        connected: accessible,
         rel_path,
         versions,
     })
 }
 
-/// Ouvre le dossier des données chiffrées d'un backup et renvoie son chemin.
+/// Ouvre le dossier des données chiffrées d'un backup Parachute.
 #[tauri::command]
 pub fn open_backup_folder(state: State<'_, AppState>, job_id: String) -> AppResult<String> {
     let job = job_or_err(&state, &job_id)?;
+    if job.kind == "vault" {
+        return Err(AppError::Remote(
+            "Les données d'un coffre-fort sont stockées chez l'hôte, chiffrées".into(),
+        ));
+    }
     let dir = data_dir().join("backups").join(&job.id);
     opener::open_with_system(&dir)?;
     Ok(dir.to_string_lossy().into_owned())
+}
+
+// ------------------------------------------------- côté hôte : gérer les coffres
+
+/// Espace occupé sur ce PC par le Coffre-fort d'un appareil.
+#[tauri::command]
+pub async fn vault_usage(device_id: String) -> AppResult<u64> {
+    let root = vault::vault_root(&device_id)?;
+    tokio::task::spawn_blocking(move || vault::dir_size(&root))
+        .await
+        .map_err(join_err)
+}
+
+/// Supprime toutes les sauvegardes qu'un appareil a stockées sur ce PC.
+#[tauri::command]
+pub async fn delete_vault(device_id: String) -> AppResult<()> {
+    let root = vault::vault_root(&device_id)?;
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(root)).await;
+    Ok(())
 }

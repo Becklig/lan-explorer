@@ -77,6 +77,8 @@ export type TrustedInfo = {
   name: string;
   scope: string;
   write: boolean;
+  vault: boolean;
+  quota: number;
   created: number;
   lastSeen: number;
 };
@@ -142,4 +144,12 @@ export type BackupStatus = {
   connected: boolean;
   relPath: string;
   versions: FileVersion[];
+};
+
+/** Capacité d'un hôte à stocker mon Coffre-fort. */
+export type VaultInfo = {
+  allowed: boolean;
+  used: number;
+  quota: number;
+  message: string | null;
 };

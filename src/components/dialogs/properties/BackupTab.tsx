@@ -21,17 +21,10 @@ export function BackupTab({ path, session, isDir }: Props) {
   }, [load]);
   useTauriEvent("backup-finished", load);
 
-  if (session === null) {
-    return (
-      <p className="muted">
-        Les backups « Parachute » se font depuis un PC invité : ouvrez le disque de l'hôte, puis
-        sauvegardez un dossier. Les sauvegardes « Coffre-fort » (de ce PC vers un hôte) arrivent à l'étape
-        suivante.
-      </p>
-    );
-  }
+  const local = session === null;
 
   const backupThisFolder = async () => {
+    if (session === null) return;
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -69,19 +62,31 @@ export function BackupTab({ path, session, isDir }: Props) {
         <dd>{status?.lastRun ? formatDate(status.lastRun) : "—"}</dd>
       </dl>
 
-      {status && !status.covered && isDir && (
+      {status && !status.covered && !local && isDir && (
         <button type="button" className="btn primary" disabled={busy} onClick={() => void backupThisFolder()}>
           Sauvegarder ce dossier (Parachute)
         </button>
       )}
-      {status && !status.covered && !isDir && (
+      {status && !status.covered && !local && !isDir && (
         <p className="muted">
-          Ce fichier n'est dans aucun backup. Sauvegardez son dossier depuis le bouton « Backup » de la barre
-          du haut.
+          Ce fichier n'est dans aucun backup. Sauvegardez son dossier depuis le bouton « Backup » de la barre du
+          haut.
+        </p>
+      )}
+      {status && !status.covered && local && (
+        <p className="muted">
+          Non sauvegardé dans un coffre-fort. Pour le protéger chez un hôte (chiffré, illisible pour lui), utilisez
+          le bouton « Backup » de la barre du haut.
         </p>
       )}
 
-      {status && status.covered && (
+      {status && status.covered && !status.connected && (
+        <p className="muted">
+          Connectez-vous à l'hôte de votre coffre-fort pour voir et restaurer les versions de cet élément.
+        </p>
+      )}
+
+      {status && status.covered && status.connected && (
         <>
           <p className="list-title">Versions disponibles</p>
           <ul className="version-list">

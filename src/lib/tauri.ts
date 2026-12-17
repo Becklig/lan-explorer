@@ -14,6 +14,7 @@ import type {
   BackupRunResult,
   BackupStatus,
   SnapshotSummary,
+  VaultInfo,
 } from "../types";
 
 /** `session` = identifiant d'une connexion distante, null pour le disque local. */
@@ -46,8 +47,8 @@ export const api = {
   listConnected: () => invoke<RemoteSummary[]>("list_connected"),
   leaveSession: (id: string) => invoke<void>("leave_session", { id }),
 
-  createInvitation: (scope: string, write: boolean, remember: boolean) =>
-    invoke<InvitationInfo>("create_invitation", { scope, write, remember }),
+  createInvitation: (scope: string, write: boolean, remember: boolean, vaultMb: number) =>
+    invoke<InvitationInfo>("create_invitation", { scope, write, remember, vaultMb }),
   cancelInvitation: () => invoke<void>("cancel_invitation"),
   listGuests: () => invoke<GuestInfo[]>("list_guests"),
   listTrusted: () => invoke<TrustedInfo[]>("list_trusted"),
@@ -65,5 +66,10 @@ export const api = {
     invoke<void>("delete_snapshot", { jobId, snapshotId }),
   backupStatus: (session: string | null, path: string) =>
     invoke<BackupStatus>("backup_status", { session, path }),
+  createVaultBackup: (session: string, path: string, keep: number | null) =>
+    invoke<BackupJobInfo>("create_vault_backup", { session, path, keep }),
+  vaultInfo: (session: string) => invoke<VaultInfo>("vault_info", { session }),
+  vaultUsage: (deviceId: string) => invoke<number>("vault_usage", { deviceId }),
+  deleteVault: (deviceId: string) => invoke<void>("delete_vault", { deviceId }),
   openBackupFolder: (jobId: string) => invoke<string>("open_backup_folder", { jobId }),
 };

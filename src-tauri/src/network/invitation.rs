@@ -12,12 +12,15 @@ pub fn generate_pin() -> String {
     format!("{:06}", Uuid::new_v4().as_u128() % 1_000_000)
 }
 
-pub fn new_invitation(scope: String, write: bool, remember: bool) -> Invitation {
+/// `vault_mb` : quota du Coffre-fort de l'invité en Mo (0 = Coffre-fort désactivé).
+pub fn new_invitation(scope: String, write: bool, remember: bool, vault_mb: u64) -> Invitation {
     Invitation {
         pin: generate_pin(),
         scope,
         write,
         remember,
+        vault: vault_mb > 0,
+        quota: vault_mb.saturating_mul(1024 * 1024),
         expires: Instant::now() + INVITATION_TTL,
         attempts_left: MAX_ATTEMPTS,
     }
