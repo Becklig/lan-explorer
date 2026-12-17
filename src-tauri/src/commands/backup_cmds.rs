@@ -413,3 +413,12 @@ pub async fn backup_status(
         versions,
     })
 }
+
+/// Ouvre le dossier des données chiffrées d'un backup et renvoie son chemin.
+#[tauri::command]
+pub fn open_backup_folder(state: State<'_, AppState>, job_id: String) -> AppResult<String> {
+    let job = job_or_err(&state, &job_id)?;
+    let dir = data_dir().join("backups").join(&job.id);
+    opener::open_with_system(&dir)?;
+    Ok(dir.to_string_lossy().into_owned())
+}

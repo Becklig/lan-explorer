@@ -185,6 +185,19 @@ export function BackupsDialog({ session, sessionName, path, onClose }: Props) {
                   <button type="button" className="btn" onClick={() => toggleVersions(job.id)}>
                     Versions
                   </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    title="Ouvre le dossier des données chiffrées"
+                    onClick={() => {
+                      void api
+                        .openBackupFolder(job.id)
+                        .then((p) => setMessage(`Données chiffrées : ${p}`))
+                        .catch((e) => setError(String(e)));
+                    }}
+                  >
+                    Emplacement
+                  </button>
                   {confirmDelete === job.id ? (
                     <button type="button" className="btn" onClick={() => void removeJob(job.id)}>
                       Confirmer : tout supprimer

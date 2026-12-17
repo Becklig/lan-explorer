@@ -65,4 +65,5 @@ export const api = {
     invoke<void>("delete_snapshot", { jobId, snapshotId }),
   backupStatus: (session: string | null, path: string) =>
     invoke<BackupStatus>("backup_status", { session, path }),
+  openBackupFolder: (jobId: string) => invoke<string>("open_backup_folder", { jobId }),
 };

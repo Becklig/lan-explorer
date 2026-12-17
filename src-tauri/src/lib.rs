@@ -68,6 +68,7 @@ pub fn run() {
             commands::backup_cmds::restore_snapshot,
             commands::backup_cmds::delete_snapshot,
             commands::backup_cmds::backup_status,
+            commands::backup_cmds::open_backup_folder,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");
