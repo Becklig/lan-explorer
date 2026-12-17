@@ -255,3 +255,19 @@ pub fn list_trusted(state: State<'_, AppState>) -> Vec<TrustedInfo> {
 pub fn revoke_device(state: State<'_, AppState>, device_id: String) -> bool {
     state.trust.remove(&device_id)
 }
+
+/// Modifie les droits d'un appareil mémorisé : écriture et quota du Coffre-fort (0 = désactivé).
+#[tauri::command]
+pub fn update_device(
+    state: State<'_, AppState>,
+    device_id: String,
+    write: bool,
+    vault_mb: u64,
+) -> AppResult<()> {
+    let quota = vault_mb.saturating_mul(1024 * 1024);
+    if state.trust.update(&device_id, write, vault_mb > 0, quota) {
+        Ok(())
+    } else {
+        Err(AppError::Remote("Appareil inconnu".into()))
+    }
+}

@@ -138,6 +138,19 @@ impl TrustStore {
         removed
     }
 
+    /// Modifie les droits d'un appareil mémorisé (effet immédiat sur ses sessions ouvertes).
+    pub fn update(&self, device_id: &str, write: bool, vault: bool, quota: u64) -> bool {
+        let mut guard = self.devices.lock().unwrap();
+        let Some(device) = guard.iter_mut().find(|d| d.device_id == device_id) else {
+            return false;
+        };
+        device.write = write;
+        device.vault = vault;
+        device.quota = quota;
+        save_list(&self.path, &guard);
+        true
+    }
+
     pub fn list(&self) -> Vec<TrustedInfo> {
         self.devices
             .lock()

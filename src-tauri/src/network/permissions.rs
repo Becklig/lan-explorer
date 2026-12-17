@@ -1,7 +1,8 @@
-use std::path::Path;
+use std::path::{Component, Path};
 
 use crate::error::{AppError, AppResult};
 use crate::fs::browser;
+use crate::state::data_dir;
 
 /// Joint le dossier autorisé (« scope ») et un chemin donné par l'invité.
 pub fn join_rel(scope: &str, path: &str) -> String {
@@ -31,6 +32,25 @@ pub fn to_host_path(root: &Path, scope: &str, guest_path: &str) -> AppResult<Str
     let full = browser::resolve(root, &joined)?;
     if !full.starts_with(&scope_abs) {
         return Err(AppError::InvalidPath);
+    }
+
+    // Un invité n'a jamais accès aux fichiers et dossiers cachés (clés SSH, profils de
+    // navigateur, données de cette application…), même via un lien symbolique.
+    if let Ok(rel) = full.strip_prefix(root) {
+        let hidden = rel.components().any(|component| match component {
+            Component::Normal(name) => name.to_string_lossy().starts_with('.'),
+            _ => false,
+        });
+        if hidden {
+            return Err(AppError::InvalidPath);
+        }
+    }
+
+    // Ni aux données de l'application, même si elles ne sont pas dans un dossier caché.
+    if let Ok(data) = std::fs::canonicalize(data_dir()) {
+        if full.starts_with(&data) {
+            return Err(AppError::InvalidPath);
+        }
     }
     Ok(joined)
 }

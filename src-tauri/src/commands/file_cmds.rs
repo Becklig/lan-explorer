@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use super::fs_cmds::{remote_call, LOCAL_OWNER};
 use crate::cache::lru;
@@ -41,7 +41,46 @@ fn unexpected() -> AppError {
     AppError::Remote("Réponse inattendue de l'hôte".into())
 }
 
-async fn download_to(state: &AppState, id: &str, path: &str, part: &Path) -> AppResult<()> {
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferPayload {
+    name: String,
+    kind: String,
+    done: u64,
+    total: u64,
+}
+
+fn emit_transfer(app: &AppHandle, path: &str, kind: &str, done: u64, total: u64) {
+    let _ = app.emit(
+        "transfer-progress",
+        TransferPayload {
+            name: lru::file_name_of(path),
+            kind: kind.to_string(),
+            done,
+            total,
+        },
+    );
+}
+
+/// Types de fichiers qui s'exécutent quand on les « ouvre » : ils ne sont jamais ouverts
+/// automatiquement depuis un hôte distant.
+fn is_executable(name: &str) -> bool {
+    const BLOCKED: &[&str] = &[
+        "exe", "bat", "cmd", "com", "msi", "ps1", "vbs", "vbe", "js", "jse", "wsf", "hta", "scr",
+        "lnk", "jar", "reg", "dll", "sh", "run", "appimage", "desktop", "command", "app",
+    ];
+    name.rsplit_once('.')
+        .map(|(_, ext)| BLOCKED.contains(&ext.to_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+async fn download_to(
+    state: &AppState,
+    app: &AppHandle,
+    id: &str,
+    path: &str,
+    part: &Path,
+) -> AppResult<()> {
     let mut file = std::fs::File::create(part)?;
     let mut offset = 0u64;
     loop {
@@ -55,7 +94,7 @@ async fn download_to(state: &AppState, id: &str, path: &str, part: &Path) -> App
             },
         )
         .await?;
-        let Response::Chunk { data, eof, .. } = reply else {
+        let Response::Chunk { data, size, eof } = reply else {
             return Err(unexpected());
         };
         let bytes = B64
@@ -63,6 +102,7 @@ async fn download_to(state: &AppState, id: &str, path: &str, part: &Path) -> App
             .map_err(|_| AppError::Net("données invalides".into()))?;
         file.write_all(&bytes)?;
         offset += bytes.len() as u64;
+        emit_transfer(app, path, "download", offset, size);
         if eof || bytes.is_empty() {
             break;
         }
@@ -71,14 +111,20 @@ async fn download_to(state: &AppState, id: &str, path: &str, part: &Path) -> App
     Ok(())
 }
 
-async fn download(state: &AppState, id: &str, path: &str, dest: &Path) -> AppResult<()> {
+async fn download(
+    state: &AppState,
+    app: &AppHandle,
+    id: &str,
+    path: &str,
+    dest: &Path,
+) -> AppResult<()> {
     let name = dest
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let part = dest.with_file_name(format!("{name}.part"));
 
-    let result = download_to(state, id, path, &part).await;
+    let result = download_to(state, app, id, path, &part).await;
     if result.is_err() {
         let _ = std::fs::remove_file(&part);
         return result;
@@ -117,6 +163,13 @@ pub async fn open_file(
     if props.is_dir {
         return Err(AppError::InvalidPath);
     }
+    if is_executable(&props.name) {
+        return Err(AppError::Remote(format!(
+            "Ouverture bloquée : « {} » est un fichier exécutable. Ne l'ouvrez pas depuis un hôte \
+             distant sauf si vous lui faites entièrement confiance.",
+            props.name
+        )));
+    }
     let session = state
         .net
         .get_remote(&id)
@@ -145,7 +198,7 @@ pub async fn open_file(
 
     if !fresh {
         std::fs::create_dir_all(&entry)?;
-        download(&state, &id, &path, &dest).await?;
+        download(&state, &app, &id, &path, &dest).await?;
         lru::write_base(
             &entry,
             &lru::Base {
@@ -225,6 +278,7 @@ pub async fn send_changes(
         )
         .await?;
         offset += n as u64;
+        emit_transfer(&app, &path, "upload", offset.min(total), total);
         if last {
             break;
         }

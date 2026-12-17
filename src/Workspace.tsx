@@ -3,7 +3,7 @@ import { api } from "./lib/tauri";
 import { useFileSystem } from "./hooks/useFileSystem";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useViewMode } from "./stores/viewStore";
-import type { FileEntry, RemoteSummary } from "./types";
+import type { FileEntry, RemoteSummary, TransferProgress } from "./types";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Toolbar } from "./components/layout/Toolbar";
 import { StatusBar } from "./components/layout/StatusBar";
@@ -12,6 +12,7 @@ import { FileList } from "./components/explorer/FileList";
 import { ContextMenu, type MenuState } from "./components/explorer/ContextMenu";
 import { InviteDialog } from "./components/dialogs/InviteDialog";
 import { BackupsDialog } from "./components/dialogs/BackupsDialog";
+import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { PropertiesDialog } from "./components/dialogs/properties/PropertiesDialog";
 
 type Props = {
@@ -41,6 +42,8 @@ export function Workspace({
   const [selected, setSelected] = useState<string | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [transfer, setTransfer] = useState<TransferProgress | null>(null);
   const [propsPath, setPropsPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -59,6 +62,21 @@ export function Workspace({
   }, [session, refresh]);
   useTauriEvent("locks-changed", refreshLocal);
   useTauriEvent("guests-changed", refreshLocal);
+  useTauriEvent<TransferProgress>("transfer-progress", (t) => setTransfer(t.done >= t.total ? null : t));
+  useTauriEvent<string>("guest-joined", (name) => {
+    if (session === null) setNotice(`${name} s'est connecté à votre disque.`);
+  });
+  useTauriEvent<string>("guest-left", (name) => {
+    if (session === null) setNotice(`${name} s'est déconnecté.`);
+  });
+  useTauriEvent<string>("file-updated", (text) => {
+    if (session === null) setNotice(text);
+  });
+  useEffect(() => {
+    if (!transfer) return;
+    const id = window.setTimeout(() => setTransfer(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [transfer]);
 
   useEffect(() => {
     if (error && error.includes("Connexion perdue")) onSessionLost();
@@ -185,6 +203,7 @@ export function Workspace({
         onLeave={onLeave}
         onSessions={onOpenJoin}
         onBackups={() => setBackupsOpen(true)}
+        onSettings={() => setSettingsOpen(true)}
       />
       <div className="main">
         <Toolbar
@@ -229,7 +248,7 @@ export function Workspace({
             <FileList {...viewProps} />
           )}
         </main>
-        <StatusBar count={visible.length} notice={notice} />
+        <StatusBar count={visible.length} notice={notice} transfer={transfer} />
       </div>
 
       {menu && (
@@ -247,6 +266,7 @@ export function Workspace({
         />
       )}
       {inviteOpen && <InviteDialog currentPath={session ? "" : path} onClose={() => setInviteOpen(false)} />}
+      {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {backupsOpen && (
         <BackupsDialog
           session={session}

@@ -12,6 +12,7 @@ export default function App() {
   const [source, setSource] = useState<string | null>(null);
   const [sessions, setSessions] = useState<RemoteSummary[]>([]);
   const [joinOpen, setJoinOpen] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
 
   const refreshSessions = useCallback(() => {
     api.listConnected().then(setSessions).catch(() => setSessions([]));
@@ -41,10 +42,31 @@ export default function App() {
   const lost = useCallback(() => {
     setSource(null);
     refreshSessions();
+    setBanner(
+      "Connexion perdue avec l'hôte. Vérifiez qu'il est allumé et connecté au réseau, puis reconnectez-vous.",
+    );
   }, [refreshSessions]);
 
   return (
     <>
+      {banner && (
+        <div className="banner" role="alert">
+          <span>{banner}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setBanner(null);
+              setJoinOpen(true);
+            }}
+          >
+            Se reconnecter
+          </button>
+          <button type="button" className="btn" onClick={() => setBanner(null)}>
+            Fermer
+          </button>
+        </div>
+      )}
       <Workspace
         key={active ? active.id : "local"}
         session={active ? active.id : null}

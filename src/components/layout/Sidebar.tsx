@@ -1,5 +1,5 @@
 import type { RemoteSummary } from "../../types";
-import { DiskIcon, HistoryIcon, MonitorIcon } from "../icons";
+import { DiskIcon, GearIcon, HistoryIcon, MonitorIcon } from "../icons";
 import { TreeView } from "./TreeView";
 
 type Props = {
@@ -11,6 +11,7 @@ type Props = {
   onLeave: (id: string) => void;
   onSessions: () => void;
   onBackups: () => void;
+  onSettings: () => void;
 };
 
 export function Sidebar({
@@ -22,6 +23,7 @@ export function Sidebar({
   onLeave,
   onSessions,
   onBackups,
+  onSettings,
 }: Props) {
   return (
     <aside className="sidebar">
@@ -39,6 +41,9 @@ export function Sidebar({
         </button>
         <button type="button" onClick={onSessions}>
           <MonitorIcon size={16} /> Sessions actives
+        </button>
+        <button type="button" onClick={onSettings}>
+          <GearIcon size={16} /> Réglages
         </button>
       </nav>
 

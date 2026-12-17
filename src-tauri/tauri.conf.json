@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "lan-explorer",
+  "productName": "LAN Explorer",
   "version": "0.1.0",
   "identifier": "com.nathan.lan-explorer",
   "build": {
@@ -12,9 +12,11 @@
   "app": {
     "windows": [
       {
-        "title": "lan-explorer",
-        "width": 800,
-        "height": 600
+        "title": "LAN Explorer",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 860,
+        "minHeight": 520
       }
     ],
     "security": {
@@ -30,6 +32,9 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "category": "Utility",
+    "shortDescription": "Explorateur de fichiers collaboratif sur réseau local",
+    "longDescription": "Disque partagé chiffré sur réseau local, avec sauvegardes versionnées (Parachute et Coffre-fort)."
   }
 }

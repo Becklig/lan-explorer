@@ -19,6 +19,7 @@ use super::transport::{
 use super::trust::{key_from_hex, now_secs, to_hex, TrustStore, TrustedDevice};
 use crate::backup::store::{BlobStore, Kind};
 use crate::backup::vault;
+use crate::commands::fs_cmds::LOCAL_OWNER;
 use crate::commands::properties_cmds;
 use crate::crypto::keys::random32;
 use crate::error::{AppError, AppResult};
@@ -71,6 +72,24 @@ async fn expect_hello(chan: &mut SecureChannel) -> AppResult<String> {
     match chan.recv::<Request>().await? {
         Request::Hello { name } => Ok(name),
         _ => Err(AppError::Net("première requête inattendue".into())),
+    }
+}
+
+/// Évite les homonymes (les verrous sont attribués par nom) et l'usurpation du nom de l'hôte.
+pub(crate) fn unique_name(name: String, connected: &[GuestInfo]) -> String {
+    let taken = |candidate: &str| {
+        candidate == LOCAL_OWNER || connected.iter().any(|g| g.name == candidate)
+    };
+    if !taken(&name) {
+        return name;
+    }
+    let mut n = 2;
+    loop {
+        let candidate = format!("{name} ({n})");
+        if !taken(&candidate) {
+            return candidate;
+        }
+        n += 1;
     }
 }
 
@@ -170,6 +189,7 @@ async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppRe
         device_id,
     } = auth;
 
+    let name = unique_name(name, &ctx.net.list_guests());
     let guest = GuestInfo {
         id: Uuid::new_v4().to_string(),
         name,
@@ -182,12 +202,14 @@ async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppRe
     };
     ctx.net.add_guest(guest.clone());
     let _ = ctx.app.emit("guests-changed", ());
+    let _ = ctx.app.emit("guest-joined", guest.name.clone());
 
     let result = serve(&mut chan, &ctx, &guest, grant).await;
 
     ctx.net.remove_guest(&guest.id);
     ctx.locks.release_all(&guest.name);
     let _ = ctx.app.emit("guests-changed", ());
+    let _ = ctx.app.emit("guest-left", guest.name.clone());
     let _ = ctx.app.emit("locks-changed", ());
     result
 }
@@ -230,15 +252,24 @@ async fn serve(
             Err(_) => return Ok(()),
         };
 
-        // Un appareil révoqué perd l'accès dès sa prochaine requête.
+        // Un appareil révoqué perd l'accès dès sa prochaine requête ; les droits modifiés
+        // par l'hôte s'appliquent immédiatement.
+        let mut current = guest.clone();
         if let Some(id) = &guest.device_id {
-            if ctx.trust.get(id).is_none() {
-                let _ = chan
-                    .send(&Response::Error {
-                        message: "Accès révoqué par l'hôte".into(),
-                    })
-                    .await;
-                return Ok(());
+            match ctx.trust.get(id) {
+                None => {
+                    let _ = chan
+                        .send(&Response::Error {
+                            message: "Accès révoqué par l'hôte".into(),
+                        })
+                        .await;
+                    return Ok(());
+                }
+                Some(device) => {
+                    current.write = device.write;
+                    current.vault = device.vault;
+                    current.quota = device.quota;
+                }
             }
         }
 
@@ -247,7 +278,7 @@ async fn serve(
             Request::Hello { .. } => Response::Error {
                 message: "Déjà connecté".into(),
             },
-            other => match answer(ctx, guest, &mut session, other) {
+            other => match answer(ctx, &current, &mut session, other) {
                 Ok(resp) => resp,
                 Err(e) => Response::Error {
                     message: e.to_string(),
@@ -294,6 +325,8 @@ fn answer(
         Request::ListDir { path } => {
             let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
             let mut entries = browser::list_dir(&ctx.root, &host_path)?;
+            // Les invités ne voient pas les fichiers cachés.
+            entries.retain(|e| !e.hidden);
             for entry in entries.iter_mut() {
                 entry.locked_by = ctx.locks.owner(&entry.path);
                 entry.path = strip_scope(&guest.scope, &entry.path);
@@ -358,6 +391,9 @@ fn answer(
             transfer::write_chunk(&full, offset, &bytes, last, base_modified)?;
             if last {
                 let _ = ctx.app.emit("locks-changed", ());
+                let _ = ctx
+                    .app
+                    .emit("file-updated", format!("{} a modifié {}", guest.name, path));
             }
             Ok(Response::Done)
         }

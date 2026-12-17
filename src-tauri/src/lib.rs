@@ -7,12 +7,16 @@
 mod backup;
 mod cache;
 mod commands;
+mod config;
 mod crypto;
 mod error;
 mod fs;
 mod locking;
 mod network;
 mod state;
+
+#[cfg(test)]
+mod tests;
 
 use std::sync::Arc;
 
@@ -68,6 +72,10 @@ pub fn run() {
             commands::backup_cmds::restore_snapshot,
             commands::backup_cmds::delete_snapshot,
             commands::backup_cmds::backup_status,
+            commands::session_cmds::update_device,
+            commands::settings_cmds::get_settings,
+            commands::settings_cmds::save_settings,
+            commands::settings_cmds::browse_folders,
             commands::backup_cmds::create_vault_backup,
             commands::backup_cmds::vault_info,
             commands::backup_cmds::vault_usage,

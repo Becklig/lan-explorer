@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use mdns_sd::ServiceDaemon;
 use serde::Serialize;
@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::protocol::{Request, Response};
 use super::transport::SecureChannel;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 
 #[derive(Clone)]
 pub struct Invitation {
@@ -93,8 +93,15 @@ impl RemoteSession {
 
     pub async fn request(&self, req: &Request) -> AppResult<Response> {
         let mut chan = self.chan.lock().await;
-        chan.send(req).await?;
-        chan.recv::<Response>().await
+        let exchange = async {
+            chan.send(req).await?;
+            chan.recv::<Response>().await
+        };
+        // Un hôte qui ne répond plus ne doit pas bloquer l'application indéfiniment.
+        match tokio::time::timeout(Duration::from_secs(45), exchange).await {
+            Ok(result) => result,
+            Err(_) => Err(AppError::Net("L'hôte ne répond plus".into())),
+        }
     }
 
     pub async fn close(&self) {

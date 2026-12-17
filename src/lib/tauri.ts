@@ -15,6 +15,8 @@ import type {
   BackupStatus,
   SnapshotSummary,
   VaultInfo,
+  SettingsInfo,
+  FolderListing,
 } from "../types";
 
 /** `session` = identifiant d'une connexion distante, null pour le disque local. */
@@ -66,6 +68,12 @@ export const api = {
     invoke<void>("delete_snapshot", { jobId, snapshotId }),
   backupStatus: (session: string | null, path: string) =>
     invoke<BackupStatus>("backup_status", { session, path }),
+  getSettings: () => invoke<SettingsInfo>("get_settings"),
+  saveSettings: (root: string, hostName: string) =>
+    invoke<SettingsInfo>("save_settings", { root, hostName }),
+  browseFolders: (path: string | null) => invoke<FolderListing>("browse_folders", { path }),
+  updateDevice: (deviceId: string, write: boolean, vaultMb: number) =>
+    invoke<void>("update_device", { deviceId, write, vaultMb }),
   createVaultBackup: (session: string, path: string, keep: number | null) =>
     invoke<BackupJobInfo>("create_vault_backup", { session, path, keep }),
   vaultInfo: (session: string) => invoke<VaultInfo>("vault_info", { session }),

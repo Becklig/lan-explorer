@@ -5,6 +5,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::backup::jobs::JobStore;
+use crate::config::settings::Settings;
 use crate::locking::LockManager;
 use crate::network::session::NetState;
 use crate::network::trust::{KnownHosts, TrustStore};
@@ -73,21 +74,46 @@ fn load_host_id(dir: &Path) -> String {
     id
 }
 
+pub fn home_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.canonicalize().unwrap_or(home)
+}
+
+/// Dossier partagé : celui des réglages s'il existe encore, sinon le dossier personnel.
+pub fn resolve_root(settings: &Settings) -> PathBuf {
+    settings
+        .root
+        .as_ref()
+        .map(PathBuf::from)
+        .and_then(|p| p.canonicalize().ok())
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(home_dir)
+}
+
+/// Nom affiché aux autres ordinateurs : celui des réglages, sinon le nom de la machine.
+pub fn resolve_host_name(settings: &Settings) -> String {
+    settings
+        .host_name
+        .as_ref()
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(machine_name)
+}
+
 impl AppState {
     pub fn new() -> Self {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
-        let root = home.canonicalize().unwrap_or(home);
-
         let dir = data_dir();
+        let settings = Settings::load(&dir);
+        let root = resolve_root(&settings);
         let host_id = load_host_id(&dir);
 
         Self {
             root,
             locks: Arc::new(LockManager::default()),
-            net: Arc::new(NetState::new(host_id, machine_name())),
+            net: Arc::new(NetState::new(host_id, resolve_host_name(&settings))),
             cache_limit: AtomicU64::new(DEFAULT_CACHE_LIMIT),
             trust: Arc::new(TrustStore::load(dir.join("trusted-devices.json"))),
             known: Arc::new(KnownHosts::load(dir.join("known-hosts.json"))),

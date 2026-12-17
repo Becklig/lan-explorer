@@ -153,3 +153,20 @@ export type VaultInfo = {
   quota: number;
   message: string | null;
 };
+
+export type SettingsInfo = {
+  root: string;
+  savedRoot: string | null;
+  defaultRoot: string;
+  hostName: string;
+  savedHostName: string | null;
+  restartNeeded: boolean;
+  dataDir: string;
+  port: number;
+};
+
+export type FolderItem = { name: string; path: string };
+
+export type FolderListing = { path: string; parent: string | null; dirs: FolderItem[] };
+
+export type TransferProgress = { name: string; kind: string; done: number; total: number };

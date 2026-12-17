@@ -160,3 +160,15 @@ button:disabled { cursor: default; opacity: 0.4; }
 .vault-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .vault-select { font: inherit; color: var(--fg); background: var(--bg-input); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .badge { margin-left: 6px; padding: 1px 8px; border-radius: 10px; background: var(--sel); color: var(--muted); font-size: 11px; font-weight: 500; vertical-align: middle; }
+
+/* Phase 4 : réglages, progression, bandeau */
+.path-text { margin: 4px 0 10px; word-break: break-all; font-family: ui-monospace, monospace; font-size: 13px; }
+.folder-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow: auto; border-top: 1px solid var(--line); }
+.folder-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 6px; text-align: left; border-radius: 6px; }
+.folder-row:hover { background: var(--hover); }
+.rights-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.statusbar .transfer { display: inline-flex; align-items: center; gap: 8px; }
+.statusbar .transfer progress { width: 140px; height: 8px; accent-color: var(--accent); }
+.banner { position: fixed; top: 0; left: 0; right: 0; z-index: 40; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--danger); color: #fff; }
+.banner span { flex: 1; }
+.banner .btn { color: var(--fg); }
