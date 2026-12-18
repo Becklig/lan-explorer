@@ -57,3 +57,15 @@ export function fileExt(name: string): string {
   const i = name.lastIndexOf(".");
   return i > 0 ? name.slice(i + 1).toUpperCase().slice(0, 4) : "";
 }
+
+const ACTION_LABELS: Record<string, string> = {
+  create: "a ajouté",
+  mkdir: "a créé le dossier",
+  modify: "a modifié",
+  delete: "a supprimé",
+};
+
+/** Verbe d'une action du journal d'activité. */
+export function actionLabel(action: string): string {
+  return ACTION_LABELS[action] ?? action;
+}

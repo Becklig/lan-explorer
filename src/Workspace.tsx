@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { api } from "./lib/tauri";
 import { useFileSystem } from "./hooks/useFileSystem";
 import { useTauriEvent } from "./hooks/useTauriEvent";
@@ -13,6 +14,10 @@ import { ContextMenu, type MenuState } from "./components/explorer/ContextMenu";
 import { InviteDialog } from "./components/dialogs/InviteDialog";
 import { BackupsDialog } from "./components/dialogs/BackupsDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
+import { HostPanel } from "./components/dialogs/HostPanel";
+import { NameDialog } from "./components/dialogs/NameDialog";
+import { ConfirmDialog } from "./components/dialogs/ConfirmDialog";
+import { FolderPicker } from "./components/dialogs/FolderPicker";
 import { PropertiesDialog } from "./components/dialogs/properties/PropertiesDialog";
 
 type Props = {
@@ -43,6 +48,10 @@ export function Workspace({
   const [inviteOpen, setInviteOpen] = useState(false);
   const [backupsOpen, setBackupsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hostPanelOpen, setHostPanelOpen] = useState(false);
+  const [namePrompt, setNamePrompt] = useState<"folder" | "file" | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<FileEntry | null>(null);
+  const [uploadPicker, setUploadPicker] = useState(false);
   const [transfer, setTransfer] = useState<TransferProgress | null>(null);
   const [propsPath, setPropsPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -50,6 +59,16 @@ export function Workspace({
 
   const { path, error, navigate, back, forward, refresh } = explorer;
   const rootLabel = sessionName ?? "Disque Hôte";
+
+  const dialogOpen =
+    inviteOpen ||
+    backupsOpen ||
+    settingsOpen ||
+    hostPanelOpen ||
+    namePrompt !== null ||
+    deleteTarget !== null ||
+    uploadPicker ||
+    propsPath !== null;
 
   const visible = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -72,6 +91,7 @@ export function Workspace({
   useTauriEvent<string>("file-updated", (text) => {
     if (session === null) setNotice(text);
   });
+
   useEffect(() => {
     if (!transfer) return;
     const id = window.setTimeout(() => setTransfer(null), 5000);
@@ -103,6 +123,19 @@ export function Workspace({
       window.removeEventListener("blur", close);
     };
   }, [menu]);
+
+  /** Lance une action, rafraîchit la liste et affiche le résultat dans la barre d'état. */
+  const report = useCallback(
+    (promise: Promise<unknown>, okMessage: string) => {
+      promise
+        .then(() => {
+          refresh();
+          setNotice(okMessage);
+        })
+        .catch((e) => setNotice(String(e)));
+    },
+    [refresh],
+  );
 
   const openEntry = useCallback(
     (entry: FileEntry) => {
@@ -140,15 +173,12 @@ export function Workspace({
   const sendEntry = useCallback(
     (entry: FileEntry) => {
       setNotice(`Envoi de ${entry.name}…`);
-      api
-        .sendChanges(entry.path, session)
-        .then(() => {
-          refresh();
-          setNotice("Modifications envoyées. Le fichier reste verrouillé : déverrouillez-le quand vous avez terminé.");
-        })
-        .catch((e) => setNotice(String(e)));
+      report(
+        api.sendChanges(entry.path, session),
+        "Modifications envoyées. Le fichier reste verrouillé : déverrouillez-le quand vous avez terminé.",
+      );
     },
-    [session, refresh],
+    [session, report],
   );
 
   const toggleLock = useCallback(
@@ -164,15 +194,79 @@ export function Workspace({
     [refresh, session],
   );
 
+  const createItem = (kind: "folder" | "file", name: string) => {
+    setNamePrompt(null);
+    if (kind === "folder") {
+      report(api.createFolder(path, name, session), `Dossier « ${name} » créé.`);
+    } else {
+      report(api.createFile(path, name, session), `Fichier « ${name} » créé.`);
+    }
+  };
+
+  const confirmDelete = (entry: FileEntry) => {
+    setDeleteTarget(null);
+    setNotice(
+      session
+        ? "Demande de suppression envoyée à l'hôte, en attente de sa réponse…"
+        : `Suppression de ${entry.name}…`,
+    );
+    report(
+      api.deleteEntry(entry.path, session),
+      session
+        ? `${entry.name} supprimé (déplacé dans la corbeille de l'hôte).`
+        : `${entry.name} déplacé dans la corbeille.`,
+    );
+  };
+
+  const uploadPaths = useCallback(
+    async (paths: string[]) => {
+      if (session === null) return;
+      for (const localPath of paths) {
+        const name = localPath.split(/[\\/]/).pop() ?? localPath;
+        setNotice(`Envoi de ${name}…`);
+        try {
+          await api.uploadFile(localPath, path, session);
+          setNotice(`${name} envoyé.`);
+        } catch (e) {
+          setNotice(String(e));
+          break;
+        }
+      }
+      refresh();
+    },
+    [session, path, refresh],
+  );
+
+  // Glisser-déposer de fichiers dans la fenêtre : envoi vers le dossier affiché de l'hôte.
+  useEffect(() => {
+    if (session === null || !canWrite) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "drop") void uploadPaths(event.payload.paths);
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      if (unlisten) unlisten();
+    };
+  }, [session, canWrite, uploadPaths]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (inviteOpen || propsPath !== null) return;
+      if (dialogOpen) return;
       if ((e.target as HTMLElement).tagName === "INPUT") return;
       const current = visible.find((v) => v.path === selected);
       if (e.altKey && e.key === "ArrowLeft") back();
       else if (e.altKey && e.key === "ArrowRight") forward();
       else if (e.altKey && e.key === "Enter") setPropsPath(current ? current.path : path);
       else if (e.key === "Enter" && current) openEntry(current);
+      else if (e.key === "Delete" && current && canWrite) setDeleteTarget(current);
       else if (e.key === "Escape") {
         setSelected(null);
         setMenu(null);
@@ -180,7 +274,7 @@ export function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [inviteOpen, propsPath, visible, selected, path, back, forward, openEntry]);
+  }, [dialogOpen, visible, selected, path, canWrite, back, forward, openEntry]);
 
   const title = [rootLabel, ...(path ? path.split("/") : [])].join(" / ");
 
@@ -204,6 +298,7 @@ export function Workspace({
         onSessions={onOpenJoin}
         onBackups={() => setBackupsOpen(true)}
         onSettings={() => setSettingsOpen(true)}
+        onHostPanel={() => setHostPanelOpen(true)}
       />
       <div className="main">
         <Toolbar
@@ -241,6 +336,7 @@ export function Workspace({
           ) : visible.length === 0 ? (
             <div className="empty">
               <p>{search ? "Aucun résultat dans ce dossier." : "Ce dossier est vide."}</p>
+              {!search && canWrite && <small>Clic droit pour créer un dossier ou un fichier.</small>}
             </div>
           ) : viewMode === "grid" ? (
             <FileGrid {...viewProps} />
@@ -261,19 +357,56 @@ export function Workspace({
           onEdit={editEntry}
           onSend={sendEntry}
           onToggleLock={(entry) => void toggleLock(entry)}
+          onDelete={setDeleteTarget}
+          onNewFolder={() => setNamePrompt("folder")}
+          onNewFile={() => setNamePrompt("file")}
+          onUpload={() => setUploadPicker(true)}
           onProperties={(p) => setPropsPath(p ?? path)}
           onRefresh={refresh}
         />
       )}
       {inviteOpen && <InviteDialog currentPath={session ? "" : path} onClose={() => setInviteOpen(false)} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
+      {hostPanelOpen && <HostPanel onClose={() => setHostPanelOpen(false)} />}
       {backupsOpen && (
         <BackupsDialog
           session={session}
           sessionName={sessionName}
-          sessions={sessions}
           path={path}
           onClose={() => setBackupsOpen(false)}
+        />
+      )}
+      {namePrompt && (
+        <NameDialog
+          title={namePrompt === "folder" ? "Nouveau dossier" : "Nouveau fichier"}
+          label={namePrompt === "folder" ? "Nom du dossier" : "Nom du fichier (ex. notes.txt)"}
+          confirmLabel="Créer"
+          onConfirm={(name) => createItem(namePrompt, name)}
+          onClose={() => setNamePrompt(null)}
+        />
+      )}
+      {deleteTarget && (
+        <ConfirmDialog
+          title="Supprimer"
+          message={
+            session
+              ? `Demander à l'hôte de supprimer « ${deleteTarget.name} » ? Selon vos droits, il devra autoriser la suppression ; l'élément est déplacé dans sa corbeille.`
+              : `Déplacer « ${deleteTarget.name} » dans la corbeille ? Vous pourrez le récupérer depuis « Invités » → « Ouvrir la corbeille ».`
+          }
+          confirmLabel={session ? "Demander la suppression" : "Déplacer dans la corbeille"}
+          onConfirm={() => confirmDelete(deleteTarget)}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
+      {uploadPicker && (
+        <FolderPicker
+          start=""
+          mode="file"
+          onChoose={(localPath) => {
+            setUploadPicker(false);
+            void uploadPaths([localPath]);
+          }}
+          onCancel={() => setUploadPicker(false)}
         />
       )}
       {propsPath !== null && (

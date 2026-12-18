@@ -1,22 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  ActivityEvent,
+  BackupJobInfo,
+  BackupRunResult,
+  BackupStatus,
   CacheInfo,
   FileEntry,
+  FolderListing,
   GuestInfo,
   InvitationInfo,
   KnownInfo,
   OpenResult,
+  PendingDelete,
   Properties,
   RemoteSummary,
   SessionInfo,
-  TrustedInfo,
-  BackupJobInfo,
-  BackupRunResult,
-  BackupStatus,
-  SnapshotSummary,
-  VaultInfo,
   SettingsInfo,
-  FolderListing,
+  SnapshotSummary,
+  TrustedInfo,
 } from "../types";
 
 /** `session` = identifiant d'une connexion distante, null pour le disque local. */
@@ -39,6 +40,20 @@ export const api = {
   setCacheLimit: (megabytes: number) => invoke<void>("set_cache_limit", { megabytes }),
   clearCache: () => invoke<void>("clear_cache"),
 
+  createFolder: (parent: string, name: string, session: string | null) =>
+    invoke<void>("create_folder", { parent, name, session }),
+  createFile: (parent: string, name: string, session: string | null) =>
+    invoke<void>("create_file", { parent, name, session }),
+  deleteEntry: (path: string, session: string | null) =>
+    invoke<void>("delete_entry", { path, session }),
+  uploadFile: (localPath: string, parent: string, session: string) =>
+    invoke<void>("upload_file", { localPath, parent, session }),
+  openTrash: () => invoke<string>("open_trash"),
+  listPendingDeletes: () => invoke<PendingDelete[]>("list_pending_deletes"),
+  answerDelete: (requestId: string, allow: boolean) =>
+    invoke<boolean>("answer_delete", { requestId, allow }),
+  recentActivity: (limit: number) => invoke<ActivityEvent[]>("recent_activity", { limit }),
+
   discoverSessions: () => invoke<SessionInfo[]>("discover_sessions"),
   listKnown: () => invoke<KnownInfo[]>("list_known"),
   joinSession: (address: string, pin: string) =>
@@ -49,12 +64,15 @@ export const api = {
   listConnected: () => invoke<RemoteSummary[]>("list_connected"),
   leaveSession: (id: string) => invoke<void>("leave_session", { id }),
 
-  createInvitation: (scope: string, write: boolean, remember: boolean, vaultMb: number) =>
-    invoke<InvitationInfo>("create_invitation", { scope, write, remember, vaultMb }),
+  createInvitation: (scope: string, write: boolean, remember: boolean, deleteMode: string) =>
+    invoke<InvitationInfo>("create_invitation", { scope, write, remember, deleteMode }),
   cancelInvitation: () => invoke<void>("cancel_invitation"),
   listGuests: () => invoke<GuestInfo[]>("list_guests"),
+  kickGuest: (guestId: string) => invoke<void>("kick_guest", { guestId }),
   listTrusted: () => invoke<TrustedInfo[]>("list_trusted"),
   revokeDevice: (deviceId: string) => invoke<boolean>("revoke_device", { deviceId }),
+  updateDevice: (deviceId: string, write: boolean, deleteMode: string, scope: string) =>
+    invoke<void>("update_device", { deviceId, write, deleteMode, scope }),
 
   listBackups: () => invoke<BackupJobInfo[]>("list_backups"),
   createBackup: (session: string, path: string, keep: number | null) =>
@@ -68,16 +86,11 @@ export const api = {
     invoke<void>("delete_snapshot", { jobId, snapshotId }),
   backupStatus: (session: string | null, path: string) =>
     invoke<BackupStatus>("backup_status", { session, path }),
+  openBackupFolder: (jobId: string) => invoke<string>("open_backup_folder", { jobId }),
+
   getSettings: () => invoke<SettingsInfo>("get_settings"),
   saveSettings: (root: string, hostName: string) =>
     invoke<SettingsInfo>("save_settings", { root, hostName }),
-  browseFolders: (path: string | null) => invoke<FolderListing>("browse_folders", { path }),
-  updateDevice: (deviceId: string, write: boolean, vaultMb: number) =>
-    invoke<void>("update_device", { deviceId, write, vaultMb }),
-  createVaultBackup: (session: string, path: string, keep: number | null) =>
-    invoke<BackupJobInfo>("create_vault_backup", { session, path, keep }),
-  vaultInfo: (session: string) => invoke<VaultInfo>("vault_info", { session }),
-  vaultUsage: (deviceId: string) => invoke<number>("vault_usage", { deviceId }),
-  deleteVault: (deviceId: string) => invoke<void>("delete_vault", { deviceId }),
-  openBackupFolder: (jobId: string) => invoke<string>("open_backup_folder", { jobId }),
+  browseFolders: (path: string | null, files = false) =>
+    invoke<FolderListing>("browse_folders", { path, files }),
 };

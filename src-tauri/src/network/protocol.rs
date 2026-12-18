@@ -19,6 +19,7 @@ pub enum Request {
     Lock { path: String },
     Unlock { path: String },
     ReadChunk { path: String, offset: u64, len: u32 },
+    /// Modification d'un fichier existant (verrou requis).
     WriteChunk {
         path: String,
         offset: u64,
@@ -27,15 +28,18 @@ pub enum Request {
         last: bool,
         base_modified: Option<u64>,
     },
-    /// Coffre-fort : espace utilisé et quota de l'invité.
-    VaultUsage,
-    /// `kind` vaut « chunk » ou « snapshot ». Les blobs sont déjà chiffrés par l'invité.
-    VaultHas { repo: String, kind: String, name: String },
-    VaultPut { repo: String, kind: String, name: String, data: String },
-    VaultGet { repo: String, kind: String, name: String },
-    VaultList { repo: String, kind: String, after: Option<String> },
-    VaultDelete { repo: String, kind: String, name: String },
-    VaultDeleteRepo { repo: String },
+    /// Création d'un dossier `name` dans `parent`.
+    Mkdir { parent: String, name: String },
+    /// Création d'un nouveau fichier `name` dans `parent`, par blocs.
+    PutChunk {
+        parent: String,
+        name: String,
+        offset: u64,
+        data: String,
+        last: bool,
+    },
+    /// Suppression (déplacement dans la corbeille de l'hôte), soumise à son autorisation.
+    Delete { path: String },
     Bye,
 }
 
@@ -52,10 +56,6 @@ pub enum Response {
     Entries { entries: Vec<FileEntry> },
     Props { props: Properties },
     Chunk { data: String, size: u64, eof: bool },
-    Flag { value: bool },
-    Blob { data: String },
-    Names { names: Vec<String>, more: bool },
-    Usage { used: u64, quota: u64 },
     Done,
     Error { message: String },
 }

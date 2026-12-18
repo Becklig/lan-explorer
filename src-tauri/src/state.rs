@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
+use crate::activity::Journal;
 use crate::backup::jobs::JobStore;
 use crate::config::settings::Settings;
 use crate::locking::LockManager;
+use crate::network::control::HostControl;
 use crate::network::session::NetState;
 use crate::network::trust::{KnownHosts, TrustStore};
 
@@ -26,6 +28,10 @@ pub struct AppState {
     pub known: Arc<KnownHosts>,
     /// Backups configurés sur ce PC.
     pub jobs: Arc<JobStore>,
+    /// Journal des actions (qui a créé, modifié, supprimé quoi).
+    pub journal: Arc<Journal>,
+    /// Demandes de suppression à approuver et déconnexions d'invités.
+    pub control: Arc<HostControl>,
 }
 
 pub fn machine_name() -> String {
@@ -40,7 +46,7 @@ pub fn machine_name() -> String {
         .unwrap_or_else(|| "Mon PC".to_string())
 }
 
-/// Dossier de données persistantes (identité, appareils mémorisés, backups).
+/// Dossier de données persistantes (identité, appareils mémorisés, backups, journal).
 pub fn data_dir() -> PathBuf {
     // Permet de lancer une seconde instance de test avec sa propre identité.
     if let Some(custom) = std::env::var_os("LAN_EXPLORER_DATA") {
@@ -118,6 +124,8 @@ impl AppState {
             trust: Arc::new(TrustStore::load(dir.join("trusted-devices.json"))),
             known: Arc::new(KnownHosts::load(dir.join("known-hosts.json"))),
             jobs: Arc::new(JobStore::load(dir.join("backup-jobs.json"))),
+            journal: Arc::new(Journal::new(dir.join("activity.jsonl"))),
+            control: Arc::new(HostControl::default()),
         }
     }
 }

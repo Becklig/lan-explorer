@@ -1,5 +1,5 @@
 import type { Properties } from "../../../types";
-import { formatDate, formatSizeExact, kindLabel } from "../../../lib/format";
+import { actionLabel, formatDate, formatSizeExact, kindLabel } from "../../../lib/format";
 import { FileIcon, FolderIcon } from "../../icons";
 
 export function GeneralTab({ p }: { p: Properties }) {
@@ -19,9 +19,15 @@ export function GeneralTab({ p }: { p: Properties }) {
         <dt>Taille :</dt>
         <dd>{p.isDir ? "—" : formatSizeExact(p.size)}</dd>
         <dt>Créé :</dt>
-        <dd>{formatDate(p.created)}</dd>
+        <dd>
+          {formatDate(p.created)}
+          {p.createdBy ? ` — par ${p.createdBy}` : ""}
+        </dd>
         <dt>Modifié :</dt>
-        <dd>{formatDate(p.modified)}</dd>
+        <dd>
+          {formatDate(p.modified)}
+          {p.modifiedBy ? ` — par ${p.modifiedBy}` : ""}
+        </dd>
         <dt>Attributs :</dt>
         <dd>
           <label className="check">
@@ -32,6 +38,22 @@ export function GeneralTab({ p }: { p: Properties }) {
           </label>
         </dd>
       </dl>
+
+      <p className="list-title">Historique des actions</p>
+      <ul className="activity-list">
+        {p.history.map((e, i) => (
+          <li key={`${e.time}-${i}`}>
+            <span className="muted">{formatDate(e.time)}</span> · <strong>{e.actor}</strong> {actionLabel(e.action)}
+          </li>
+        ))}
+      </ul>
+      {p.history.length === 0 && (
+        <p className="muted">Aucune action enregistrée sur cet élément.</p>
+      )}
+      <p className="muted">
+        L'historique ne contient que les actions faites avec LAN Explorer : un élément modifié par un autre
+        programme n'a pas d'auteur enregistré.
+      </p>
     </div>
   );
 }

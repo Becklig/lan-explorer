@@ -9,6 +9,15 @@ export type FileEntry = {
   lockedBy: string | null;
 };
 
+/** Action enregistrée dans le journal de l'hôte. */
+export type ActivityEvent = {
+  time: number;
+  actor: string;
+  action: string;
+  path: string;
+  isDir: boolean;
+};
+
 export type Properties = {
   name: string;
   path: string;
@@ -21,6 +30,9 @@ export type Properties = {
   hidden: boolean;
   lockedBy: string | null;
   cached: boolean;
+  createdBy: string | null;
+  modifiedBy: string | null;
+  history: ActivityEvent[];
 };
 
 /** Hôte détecté sur le réseau local. */
@@ -54,6 +66,9 @@ export type GuestInfo = {
   scope: string;
   write: boolean;
   address: string;
+  deviceId: string | null;
+  delete: string;
+  since: number;
 };
 
 export type ViewMode = "grid" | "list";
@@ -77,8 +92,7 @@ export type TrustedInfo = {
   name: string;
   scope: string;
   write: boolean;
-  vault: boolean;
-  quota: number;
+  delete: string;
   created: number;
   lastSeen: number;
 };
@@ -146,14 +160,6 @@ export type BackupStatus = {
   versions: FileVersion[];
 };
 
-/** Capacité d'un hôte à stocker mon Coffre-fort. */
-export type VaultInfo = {
-  allowed: boolean;
-  used: number;
-  quota: number;
-  message: string | null;
-};
-
 export type SettingsInfo = {
   root: string;
   savedRoot: string | null;
@@ -167,6 +173,20 @@ export type SettingsInfo = {
 
 export type FolderItem = { name: string; path: string };
 
-export type FolderListing = { path: string; parent: string | null; dirs: FolderItem[] };
+export type FolderListing = {
+  path: string;
+  parent: string | null;
+  dirs: FolderItem[];
+  files: FolderItem[];
+};
 
 export type TransferProgress = { name: string; kind: string; done: number; total: number };
+
+/** Demande de suppression d'un invité, à approuver par l'hôte. */
+export type PendingDelete = {
+  id: string;
+  guest: string;
+  path: string;
+  isDir: boolean;
+  created: number;
+};

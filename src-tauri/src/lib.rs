@@ -1,9 +1,7 @@
-// Phase 1 : explorateur local, propriétés, verrouillage.
-// Phase 2 : réseau LAN (mDNS, invitation par PIN, canal chiffré, permissions).
-// Phase 2b : ouverture de fichiers, cache LRU, envoi des modifications.
-// Phase 2c : appareils mémorisés (reconnexion sans PIN, révocation).
-// Phase 3 : backups Parachute et Coffre-fort (blocs dédupliqués, compression, chiffrement, snapshots).
-// À venir : Coffre-fort, QUIC.
+// Explorateur de fichiers collaboratif sur réseau local.
+// Hôte / invités, canal chiffré (PIN + SPAKE2), permissions et suppression avec confirmation,
+// journal d'activité, cache LRU, backups Parachute (blocs dédupliqués, compression, chiffrement).
+mod activity;
 mod backup;
 mod cache;
 mod commands;
@@ -36,6 +34,8 @@ pub fn run() {
                 locks: state.locks.clone(),
                 net: state.net.clone(),
                 trust: state.trust.clone(),
+                journal: state.journal.clone(),
+                control: state.control.clone(),
                 app: app.handle().clone(),
             });
             tauri::async_runtime::spawn(network::start_host(ctx));
@@ -64,6 +64,8 @@ pub fn run() {
             commands::session_cmds::list_guests,
             commands::session_cmds::list_trusted,
             commands::session_cmds::revoke_device,
+            commands::session_cmds::update_device,
+            commands::session_cmds::kick_guest,
             commands::backup_cmds::list_backups,
             commands::backup_cmds::create_backup,
             commands::backup_cmds::run_backup,
@@ -72,15 +74,18 @@ pub fn run() {
             commands::backup_cmds::restore_snapshot,
             commands::backup_cmds::delete_snapshot,
             commands::backup_cmds::backup_status,
-            commands::session_cmds::update_device,
+            commands::backup_cmds::open_backup_folder,
             commands::settings_cmds::get_settings,
             commands::settings_cmds::save_settings,
             commands::settings_cmds::browse_folders,
-            commands::backup_cmds::create_vault_backup,
-            commands::backup_cmds::vault_info,
-            commands::backup_cmds::vault_usage,
-            commands::backup_cmds::delete_vault,
-            commands::backup_cmds::open_backup_folder,
+            commands::ops_cmds::create_folder,
+            commands::ops_cmds::create_file,
+            commands::ops_cmds::delete_entry,
+            commands::ops_cmds::upload_file,
+            commands::ops_cmds::open_trash,
+            commands::ops_cmds::list_pending_deletes,
+            commands::ops_cmds::answer_delete,
+            commands::ops_cmds::recent_activity,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");

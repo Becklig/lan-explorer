@@ -5,20 +5,11 @@ import { Modal } from "../common/Modal";
 
 type Props = { currentPath: string; onClose: () => void };
 
-const VAULT_OPTIONS: { mb: number; label: string }[] = [
-  { mb: 0, label: "Désactivé" },
-  { mb: 100, label: "100 Mo (test)" },
-  { mb: 1024, label: "1 Go" },
-  { mb: 5120, label: "5 Go" },
-  { mb: 20480, label: "20 Go" },
-  { mb: 102400, label: "100 Go" },
-];
-
 export function InviteDialog({ currentPath, onClose }: Props) {
   const [scopeMode, setScopeMode] = useState<"all" | "folder">("all");
   const [write, setWrite] = useState(false);
+  const [deleteMode, setDeleteMode] = useState("ask");
   const [remember, setRemember] = useState(true);
-  const [vaultMb, setVaultMb] = useState(0);
   const [invite, setInvite] = useState<InvitationInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +19,7 @@ export function InviteDialog({ currentPath, onClose }: Props) {
         scopeMode === "folder" ? currentPath : "",
         write,
         remember,
-        remember ? vaultMb : 0,
+        deleteMode,
       );
       setInvite(info);
       setError(null);
@@ -68,7 +59,6 @@ export function InviteDialog({ currentPath, onClose }: Props) {
         <p className="muted center">
           Valable {Math.round(invite.expiresInSecs / 60)} minutes, utilisable une seule fois.
           {remember ? " L'appareil sera mémorisé (reconnexion sans PIN)." : ""}
-          {remember && vaultMb > 0 ? " Coffre-fort autorisé." : ""}
         </p>
       </Modal>
     );
@@ -117,35 +107,32 @@ export function InviteDialog({ currentPath, onClose }: Props) {
         </label>
         <label className="check">
           <input type="radio" name="rights" checked={write} onChange={() => setWrite(true)} />
-          Lecture et écriture
+          Lecture et écriture (modifier, ajouter des fichiers et des dossiers)
         </label>
       </fieldset>
+      {write && (
+        <fieldset className="options">
+          <legend>Suppression de fichiers et dossiers</legend>
+          <label className="check">
+            <input type="radio" name="del" checked={deleteMode === "ask"} onChange={() => setDeleteMode("ask")} />
+            Avec ma confirmation à chaque fois (recommandé)
+          </label>
+          <label className="check">
+            <input type="radio" name="del" checked={deleteMode === "deny"} onChange={() => setDeleteMode("deny")} />
+            Interdite
+          </label>
+          <label className="check">
+            <input type="radio" name="del" checked={deleteMode === "allow"} onChange={() => setDeleteMode("allow")} />
+            Libre (sans me demander ; l'élément va quand même dans la corbeille)
+          </label>
+        </fieldset>
+      )}
       <fieldset className="options">
         <legend>Reconnexion</legend>
         <label className="check">
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          Mémoriser cet appareil (reconnexion sans nouveau PIN, révocable dans Propriétés → Accès)
+          Mémoriser cet appareil (reconnexion sans nouveau PIN, droits modifiables dans « Invités »)
         </label>
-      </fieldset>
-      <fieldset className="options">
-        <legend>Coffre-fort</legend>
-        <label className="check">
-          Espace offert à l'invité pour ses propres sauvegardes, chiffrées : vous ne pourrez pas les lire.
-        </label>
-        <select
-          className="vault-select"
-          value={remember ? vaultMb : 0}
-          disabled={!remember}
-          onChange={(e) => setVaultMb(Number(e.target.value))}
-          aria-label="Quota du Coffre-fort"
-        >
-          {VAULT_OPTIONS.map((o) => (
-            <option key={o.mb} value={o.mb}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        {!remember && <p className="muted">Nécessite « Mémoriser cet appareil ».</p>}
       </fieldset>
       {error && <p className="error-text">{error}</p>}
     </Modal>

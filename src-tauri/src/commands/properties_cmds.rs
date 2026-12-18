@@ -5,6 +5,7 @@ use tauri::{AppHandle, State};
 
 use super::file_cmds::cache_root;
 use super::fs_cmds::remote_call;
+use crate::activity::{ActivityEvent, Journal};
 use crate::cache::lru;
 use crate::error::{AppError, AppResult};
 use crate::fs::browser;
@@ -29,10 +30,24 @@ pub struct Properties {
     /// Renseigné côté invité : une copie à jour est présente dans le cache local.
     #[serde(default)]
     pub cached: bool,
+    /// Qui a créé l'élément (si l'action est passée par LAN Explorer).
+    #[serde(default)]
+    pub created_by: Option<String>,
+    /// Qui a modifié l'élément en dernier (si l'action est passée par LAN Explorer).
+    #[serde(default)]
+    pub modified_by: Option<String>,
+    /// Dernières actions enregistrées sur cet élément, de la plus récente à la plus ancienne.
+    #[serde(default)]
+    pub history: Vec<ActivityEvent>,
 }
 
-/// Propriétés d'un fichier du disque local (utilisée aussi par le serveur pour les invités).
-pub fn collect(root: &Path, locks: &LockManager, path: &str) -> AppResult<Properties> {
+/// Propriétés d'un élément du disque local (utilisée aussi par le serveur pour les invités).
+pub fn collect(
+    root: &Path,
+    locks: &LockManager,
+    journal: &Journal,
+    path: &str,
+) -> AppResult<Properties> {
     let full = browser::resolve(root, path)?;
     let meta = std::fs::metadata(&full)?;
 
@@ -44,6 +59,20 @@ pub fn collect(root: &Path, locks: &LockManager, path: &str) -> AppResult<Proper
             .unwrap_or_else(|| path.to_string())
     };
     let is_dir = meta.is_dir();
+    let modified = meta.modified().ok().and_then(to_secs);
+
+    let history = journal.for_path(path, 10);
+    let created_by = history
+        .iter()
+        .find(|e| e.action == "create" || e.action == "mkdir")
+        .map(|e| e.actor.clone());
+    // L'auteur de la dernière modification n'est affiché que si le journal est cohérent avec la
+    // date réelle (sinon l'élément a été modifié depuis par un autre programme).
+    let modified_by = history
+        .iter()
+        .find(|e| matches!(e.action.as_str(), "modify" | "create" | "mkdir"))
+        .filter(|e| modified.map_or(true, |m| e.time + 5 >= m))
+        .map(|e| e.actor.clone());
 
     Ok(Properties {
         hidden: name.starts_with('.'),
@@ -51,9 +80,12 @@ pub fn collect(root: &Path, locks: &LockManager, path: &str) -> AppResult<Proper
         locked_by: locks.owner(path),
         size: if is_dir { 0 } else { meta.len() },
         created: meta.created().ok().and_then(to_secs),
-        modified: meta.modified().ok().and_then(to_secs),
+        modified,
         readonly: meta.permissions().readonly(),
         cached: false,
+        created_by,
+        modified_by,
+        history,
         name,
         path: path.to_string(),
         is_dir,
@@ -84,5 +116,5 @@ pub async fn file_properties(
         }
         return Ok(props);
     }
-    collect(&state.root, &state.locks, &path)
+    collect(&state.root, &state.locks, &state.journal, &path)
 }

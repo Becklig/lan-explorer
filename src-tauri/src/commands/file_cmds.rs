@@ -50,7 +50,7 @@ struct TransferPayload {
     total: u64,
 }
 
-fn emit_transfer(app: &AppHandle, path: &str, kind: &str, done: u64, total: u64) {
+pub fn emit_transfer(app: &AppHandle, path: &str, kind: &str, done: u64, total: u64) {
     let _ = app.emit(
         "transfer-progress",
         TransferPayload {

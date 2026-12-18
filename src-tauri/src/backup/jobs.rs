@@ -35,7 +35,9 @@ pub struct JobStore {
 
 impl JobStore {
     pub fn load(path: PathBuf) -> Self {
-        let jobs = load_list(&path);
+        let mut jobs: Vec<BackupJob> = load_list(&path);
+        // Le Coffre-fort a été supprimé : on ignore d'éventuelles anciennes tâches de ce type.
+        jobs.retain(|j| j.kind != "vault");
         Self {
             path,
             jobs: Mutex::new(jobs),

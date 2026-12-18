@@ -9,6 +9,7 @@ use tauri::{AppHandle, Emitter};
 use tokio::net::{TcpListener, TcpStream};
 use uuid::Uuid;
 
+use super::control::HostControl;
 use super::permissions::{strip_scope, to_host_path};
 use super::protocol::{PairingGrant, Request, Response};
 use super::session::{GuestInfo, NetState};
@@ -17,26 +18,23 @@ use super::transport::{
     MODE_PIN, MODE_RESUME,
 };
 use super::trust::{key_from_hex, now_secs, to_hex, TrustStore, TrustedDevice};
-use crate::backup::store::{BlobStore, Kind};
-use crate::backup::vault;
+use crate::activity::Journal;
 use crate::commands::fs_cmds::LOCAL_OWNER;
 use crate::commands::properties_cmds;
 use crate::crypto::keys::random32;
 use crate::error::{AppError, AppResult};
 use crate::fs::browser;
+use crate::fs::ops;
 use crate::fs::transfer::{self, MAX_CHUNK};
 use crate::locking::LockManager;
-
-/// Taille maximale d'un blob du Coffre-fort (une trame réseau est limitée à 16 Mo en base64).
-const MAX_BLOB: usize = 12 * 1024 * 1024;
-/// Nombre de noms renvoyés par page pour `VaultList`.
-const VAULT_PAGE: usize = 5000;
 
 pub struct HostCtx {
     pub root: PathBuf,
     pub locks: Arc<LockManager>,
     pub net: Arc<NetState>,
     pub trust: Arc<TrustStore>,
+    pub journal: Arc<Journal>,
+    pub control: Arc<HostControl>,
     pub app: AppHandle,
 }
 
@@ -62,8 +60,7 @@ struct Auth {
     name: String,
     scope: String,
     write: bool,
-    vault: bool,
-    quota: u64,
+    delete: String,
     grant: Option<PairingGrant>,
     device_id: Option<String>,
 }
@@ -125,8 +122,7 @@ async fn authenticate(mut stream: TcpStream, ctx: &HostCtx) -> AppResult<Auth> {
                     key: key.clone(),
                     scope: invitation.scope.clone(),
                     write: invitation.write,
-                    vault: invitation.vault,
-                    quota: invitation.quota,
+                    delete: invitation.delete.clone(),
                     created: now_secs(),
                     last_seen: now_secs(),
                 });
@@ -141,8 +137,7 @@ async fn authenticate(mut stream: TcpStream, ctx: &HostCtx) -> AppResult<Auth> {
                 name,
                 scope: invitation.scope,
                 write: invitation.write,
-                vault: invitation.vault && device_id.is_some(),
-                quota: invitation.quota,
+                delete: invitation.delete,
                 grant,
                 device_id,
             })
@@ -163,8 +158,7 @@ async fn authenticate(mut stream: TcpStream, ctx: &HostCtx) -> AppResult<Auth> {
                 name: device.name,
                 scope: device.scope,
                 write: device.write,
-                vault: device.vault,
-                quota: device.quota,
+                delete: device.delete,
                 grant: None,
                 device_id: Some(device_id),
             })
@@ -183,8 +177,7 @@ async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppRe
         name,
         scope,
         write,
-        vault,
-        quota,
+        delete,
         grant,
         device_id,
     } = auth;
@@ -197,8 +190,8 @@ async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppRe
         write,
         address: addr.to_string(),
         device_id,
-        vault,
-        quota,
+        delete,
+        since: now_secs(),
     };
     ctx.net.add_guest(guest.clone());
     let _ = ctx.app.emit("guests-changed", ());
@@ -207,27 +200,12 @@ async fn handle(stream: TcpStream, addr: SocketAddr, ctx: Arc<HostCtx>) -> AppRe
     let result = serve(&mut chan, &ctx, &guest, grant).await;
 
     ctx.net.remove_guest(&guest.id);
+    ctx.control.forget(&guest.id);
     ctx.locks.release_all(&guest.name);
     let _ = ctx.app.emit("guests-changed", ());
     let _ = ctx.app.emit("guest-left", guest.name.clone());
     let _ = ctx.app.emit("locks-changed", ());
     result
-}
-
-/// État propre à une session (espace du Coffre-fort déjà utilisé, calculé à la première demande).
-struct SessionState {
-    vault_used: Option<u64>,
-}
-
-impl SessionState {
-    fn used(&mut self, device_id: &str) -> AppResult<u64> {
-        if let Some(used) = self.vault_used {
-            return Ok(used);
-        }
-        let used = vault::dir_size(&vault::vault_root(device_id)?);
-        self.vault_used = Some(used);
-        Ok(used)
-    }
 }
 
 async fn serve(
@@ -244,13 +222,21 @@ async fn serve(
     })
     .await?;
 
-    let mut session = SessionState { vault_used: None };
-
     loop {
         let req: Request = match chan.recv().await {
             Ok(req) => req,
             Err(_) => return Ok(()),
         };
+
+        // Déconnexion demandée par l'hôte.
+        if ctx.control.is_kicked(&guest.id) {
+            let _ = chan
+                .send(&Response::Error {
+                    message: "Vous avez été déconnecté par l'hôte".into(),
+                })
+                .await;
+            return Ok(());
+        }
 
         // Un appareil révoqué perd l'accès dès sa prochaine requête ; les droits modifiés
         // par l'hôte s'appliquent immédiatement.
@@ -267,8 +253,8 @@ async fn serve(
                 }
                 Some(device) => {
                     current.write = device.write;
-                    current.vault = device.vault;
-                    current.quota = device.quota;
+                    current.delete = device.delete.clone();
+                    current.scope = device.scope.clone();
                 }
             }
         }
@@ -278,7 +264,13 @@ async fn serve(
             Request::Hello { .. } => Response::Error {
                 message: "Déjà connecté".into(),
             },
-            other => match answer(ctx, &current, &mut session, other) {
+            Request::Delete { path } => match handle_delete(ctx, &current, &path).await {
+                Ok(()) => Response::Done,
+                Err(e) => Response::Error {
+                    message: e.to_string(),
+                },
+            },
+            other => match answer(ctx, &current, other) {
                 Ok(resp) => resp,
                 Err(e) => Response::Error {
                     message: e.to_string(),
@@ -297,30 +289,53 @@ fn require_write(guest: &GuestInfo) -> AppResult<()> {
     }
 }
 
-/// Le Coffre-fort exige une autorisation explicite et un appareil mémorisé.
-fn require_vault(guest: &GuestInfo) -> AppResult<&str> {
-    match (&guest.device_id, guest.vault) {
-        (Some(id), true) => Ok(id.as_str()),
-        _ => Err(AppError::Remote(
-            "Le Coffre-fort n'est pas autorisé par cet hôte pour votre appareil".into(),
-        )),
+/// Suppression demandée par un invité : droits, verrous, autorisation de l'hôte, puis
+/// déplacement dans la corbeille (jamais d'effacement définitif).
+async fn handle_delete(ctx: &HostCtx, guest: &GuestInfo, path: &str) -> AppResult<()> {
+    require_write(guest)?;
+    if guest.delete == "deny" {
+        return Err(AppError::Remote(
+            "La suppression est désactivée pour votre appareil".into(),
+        ));
     }
+    if path.is_empty() {
+        return Err(AppError::Remote(
+            "Impossible de supprimer le dossier racine de votre accès".into(),
+        ));
+    }
+    let host_path = to_host_path(&ctx.root, &guest.scope, path)?;
+    let full = browser::resolve(&ctx.root, &host_path)?;
+    let is_dir = full.is_dir();
+
+    if let Some(owner) = ctx.locks.locked_by_other(&host_path, &guest.name) {
+        return Err(AppError::Remote(format!(
+            "Verrouillé par {owner} : suppression impossible"
+        )));
+    }
+
+    if guest.delete != "allow" {
+        let approved = ctx
+            .control
+            .request_delete(&ctx.app, &guest.name, &host_path, is_dir)
+            .await;
+        if !approved {
+            return Err(AppError::Remote("Suppression refusée par l'hôte".into()));
+        }
+    }
+
+    // L'élément a pu changer pendant l'attente de la réponse.
+    let full = browser::resolve(&ctx.root, &host_path)?;
+    ops::move_to_trash(&ctx.root, &full, &host_path, &guest.name)?;
+    ctx.locks.remove_under(&host_path);
+    ctx.journal.record(&guest.name, "delete", &host_path, is_dir);
+    let _ = ctx.app.emit("locks-changed", ());
+    let _ = ctx
+        .app
+        .emit("file-updated", format!("{} a supprimé {}", guest.name, host_path));
+    Ok(())
 }
 
-fn parse_kind(kind: &str) -> AppResult<Kind> {
-    match kind {
-        "chunk" => Ok(Kind::Chunk),
-        "snapshot" => Ok(Kind::Snapshot),
-        _ => Err(AppError::InvalidPath),
-    }
-}
-
-fn answer(
-    ctx: &HostCtx,
-    guest: &GuestInfo,
-    session: &mut SessionState,
-    req: Request,
-) -> AppResult<Response> {
+fn answer(ctx: &HostCtx, guest: &GuestInfo, req: Request) -> AppResult<Response> {
     match req {
         Request::ListDir { path } => {
             let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
@@ -335,7 +350,8 @@ fn answer(
         }
         Request::Properties { path } => {
             let host_path = to_host_path(&ctx.root, &guest.scope, &path)?;
-            let mut props = properties_cmds::collect(&ctx.root, &ctx.locks, &host_path)?;
+            let mut props =
+                properties_cmds::collect(&ctx.root, &ctx.locks, &ctx.journal, &host_path)?;
             props.path = path;
             Ok(Response::Props { props })
         }
@@ -390,94 +406,55 @@ fn answer(
             }
             transfer::write_chunk(&full, offset, &bytes, last, base_modified)?;
             if last {
+                ctx.journal.record(&guest.name, "modify", &host_path, false);
                 let _ = ctx.app.emit("locks-changed", ());
                 let _ = ctx
                     .app
-                    .emit("file-updated", format!("{} a modifié {}", guest.name, path));
+                    .emit("file-updated", format!("{} a modifié {}", guest.name, host_path));
             }
             Ok(Response::Done)
         }
-
-        // ------------------------------------------------------------ Coffre-fort
-        Request::VaultUsage => {
-            let device = require_vault(guest)?;
-            let used = session.used(device)?;
-            Ok(Response::Usage {
-                used,
-                quota: guest.quota,
-            })
+        Request::Mkdir { parent, name } => {
+            require_write(guest)?;
+            let parent_rel = to_host_path(&ctx.root, &guest.scope, &parent)?;
+            let (rel, full) = ops::new_child(&ctx.root, &parent_rel, &name, true)?;
+            std::fs::create_dir(&full)?;
+            ctx.journal.record(&guest.name, "mkdir", &rel, true);
+            let _ = ctx.app.emit("locks-changed", ());
+            let _ = ctx
+                .app
+                .emit("file-updated", format!("{} a créé le dossier {}", guest.name, rel));
+            Ok(Response::Done)
         }
-        Request::VaultHas { repo, kind, name } => {
-            let device = require_vault(guest)?;
-            let store = vault::repo_store(device, &repo)?;
-            Ok(Response::Flag {
-                value: store.has(parse_kind(&kind)?, &name)?,
-            })
-        }
-        Request::VaultPut {
-            repo,
-            kind,
+        Request::PutChunk {
+            parent,
             name,
+            offset,
             data,
+            last,
         } => {
-            let device = require_vault(guest)?;
-            let store = vault::repo_store(device, &repo)?;
-            let kind = parse_kind(&kind)?;
+            require_write(guest)?;
+            let parent_rel = to_host_path(&ctx.root, &guest.scope, &parent)?;
+            // Le nom ne doit pas exister au premier bloc ; ensuite seul le fichier temporaire existe.
+            let (rel, full) = ops::new_child(&ctx.root, &parent_rel, &name, offset == 0)?;
             let bytes = B64
                 .decode(data)
                 .map_err(|_| AppError::Net("données invalides".into()))?;
-            if bytes.len() > MAX_BLOB {
-                return Err(AppError::Net("blob trop volumineux".into()));
+            if bytes.len() > MAX_CHUNK {
+                return Err(AppError::Net("bloc trop volumineux".into()));
             }
-            let used = session.used(device)?;
-            if used + bytes.len() as u64 > guest.quota {
-                return Err(AppError::Remote("Quota du Coffre-fort dépassé".into()));
-            }
-            let existed = store.has(kind, &name)?;
-            store.put(kind, &name, &bytes)?;
-            if !existed {
-                session.vault_used = Some(used + bytes.len() as u64);
-            }
-            Ok(Response::Done)
-        }
-        Request::VaultGet { repo, kind, name } => {
-            let device = require_vault(guest)?;
-            let store = vault::repo_store(device, &repo)?;
-            let bytes = store.get(parse_kind(&kind)?, &name)?;
-            Ok(Response::Blob {
-                data: B64.encode(&bytes),
-            })
-        }
-        Request::VaultList { repo, kind, after } => {
-            let device = require_vault(guest)?;
-            let store = vault::repo_store(device, &repo)?;
-            let mut names = store.list(parse_kind(&kind)?)?;
-            names.sort();
-            if let Some(after) = after {
-                names.retain(|n| n.as_str() > after.as_str());
-            }
-            let more = names.len() > VAULT_PAGE;
-            names.truncate(VAULT_PAGE);
-            Ok(Response::Names { names, more })
-        }
-        Request::VaultDelete { repo, kind, name } => {
-            let device = require_vault(guest)?;
-            let store = vault::repo_store(device, &repo)?;
-            let kind = parse_kind(&kind)?;
-            let size = store.size(kind, &name).unwrap_or(0);
-            store.delete(kind, &name)?;
-            if let Some(used) = session.vault_used {
-                session.vault_used = Some(used.saturating_sub(size));
+            transfer::write_chunk(&full, offset, &bytes, last, None)?;
+            if last {
+                ctx.journal.record(&guest.name, "create", &rel, false);
+                let _ = ctx.app.emit("locks-changed", ());
+                let _ = ctx
+                    .app
+                    .emit("file-updated", format!("{} a ajouté {}", guest.name, rel));
             }
             Ok(Response::Done)
         }
-        Request::VaultDeleteRepo { repo } => {
-            let device = require_vault(guest)?;
-            let dir = vault::repo_dir(device, &repo)?;
-            let _ = std::fs::remove_dir_all(dir);
-            session.vault_used = None;
-            Ok(Response::Done)
-        }
+        // La suppression est traitée à part (elle peut attendre la réponse de l'hôte).
+        Request::Delete { .. } => Err(AppError::Net("requête de suppression inattendue".into())),
         Request::Hello { .. } | Request::Bye => Ok(Response::Done),
     }
 }

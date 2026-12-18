@@ -210,7 +210,7 @@ pub fn create_invitation(
     scope: String,
     write: bool,
     remember: bool,
-    vault_mb: u64,
+    delete_mode: String,
 ) -> AppResult<InvitationInfo> {
     let scope = scope.trim_matches('/').to_string();
     let full = browser::resolve(&state.root, &scope)?;
@@ -218,7 +218,7 @@ pub fn create_invitation(
         return Err(AppError::InvalidPath);
     }
 
-    let inv = invitation::new_invitation(scope, write, remember, if remember { vault_mb } else { 0 });
+    let inv = invitation::new_invitation(scope, write, remember, &delete_mode);
     let pin = inv.pin.clone();
     state.net.set_invitation(inv);
 
@@ -256,18 +256,30 @@ pub fn revoke_device(state: State<'_, AppState>, device_id: String) -> bool {
     state.trust.remove(&device_id)
 }
 
-/// Modifie les droits d'un appareil mémorisé : écriture et quota du Coffre-fort (0 = désactivé).
+/// Modifie un appareil mémorisé : droit d'écriture, mode de suppression et dossier accessible.
 #[tauri::command]
 pub fn update_device(
     state: State<'_, AppState>,
     device_id: String,
     write: bool,
-    vault_mb: u64,
+    delete_mode: String,
+    scope: String,
 ) -> AppResult<()> {
-    let quota = vault_mb.saturating_mul(1024 * 1024);
-    if state.trust.update(&device_id, write, vault_mb > 0, quota) {
+    let scope = scope.trim_matches('/').to_string();
+    let full = browser::resolve(&state.root, &scope)?;
+    if !full.is_dir() {
+        return Err(AppError::InvalidPath);
+    }
+    let mode = invitation::normalize_delete(&delete_mode);
+    if state.trust.update(&device_id, write, &mode, &scope) {
         Ok(())
     } else {
         Err(AppError::Remote("Appareil inconnu".into()))
     }
+}
+
+/// Déconnecte un invité immédiatement (s'il est mémorisé, il pourra se reconnecter).
+#[tauri::command]
+pub fn kick_guest(state: State<'_, AppState>, guest_id: String) {
+    state.control.kick(&guest_id);
 }

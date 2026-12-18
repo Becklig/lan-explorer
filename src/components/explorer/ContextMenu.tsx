@@ -11,6 +11,10 @@ type Props = {
   onEdit: (entry: FileEntry) => void;
   onSend: (entry: FileEntry) => void;
   onToggleLock: (entry: FileEntry) => void;
+  onDelete: (entry: FileEntry) => void;
+  onNewFolder: () => void;
+  onNewFile: () => void;
+  onUpload: () => void;
   onProperties: (path: string | null) => void;
   onRefresh: () => void;
 };
@@ -24,6 +28,10 @@ export function ContextMenu({
   onEdit,
   onSend,
   onToggleLock,
+  onDelete,
+  onNewFolder,
+  onNewFile,
+  onUpload,
   onProperties,
   onRefresh,
 }: Props) {
@@ -38,8 +46,8 @@ export function ContextMenu({
       className="menu"
       role="menu"
       style={{
-        left: Math.min(menu.x, window.innerWidth - 260),
-        top: Math.min(menu.y, window.innerHeight - 230),
+        left: Math.min(menu.x, window.innerWidth - 270),
+        top: Math.min(menu.y, window.innerHeight - 300),
       }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}
@@ -71,6 +79,34 @@ export function ContextMenu({
             {entry.lockedBy ? "Déverrouiller" : "Verrouiller"}
           </button>
         </li>
+      )}
+      {entry && canWrite && (
+        <li>
+          <button type="button" role="menuitem" onClick={run(() => onDelete(entry))}>
+            Supprimer…
+          </button>
+        </li>
+      )}
+      {!entry && canWrite && (
+        <>
+          <li>
+            <button type="button" role="menuitem" onClick={run(onNewFolder)}>
+              Nouveau dossier…
+            </button>
+          </li>
+          <li>
+            <button type="button" role="menuitem" onClick={run(onNewFile)}>
+              Nouveau fichier…
+            </button>
+          </li>
+          {isRemote && (
+            <li>
+              <button type="button" role="menuitem" onClick={run(onUpload)}>
+                Envoyer un fichier…
+              </button>
+            </li>
+          )}
+        </>
       )}
       {!entry && (
         <li>

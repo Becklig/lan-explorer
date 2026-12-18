@@ -12,15 +12,21 @@ pub fn generate_pin() -> String {
     format!("{:06}", Uuid::new_v4().as_u128() % 1_000_000)
 }
 
-/// `vault_mb` : quota du Coffre-fort de l'invité en Mo (0 = Coffre-fort désactivé).
-pub fn new_invitation(scope: String, write: bool, remember: bool, vault_mb: u64) -> Invitation {
+/// Mode de suppression : « deny » (interdite), « allow » (libre), sinon « ask » (confirmation).
+pub fn normalize_delete(mode: &str) -> String {
+    match mode {
+        "deny" | "allow" => mode.to_string(),
+        _ => "ask".to_string(),
+    }
+}
+
+pub fn new_invitation(scope: String, write: bool, remember: bool, delete_mode: &str) -> Invitation {
     Invitation {
         pin: generate_pin(),
         scope,
         write,
         remember,
-        vault: vault_mb > 0,
-        quota: vault_mb.saturating_mul(1024 * 1024),
+        delete: normalize_delete(delete_mode),
         expires: Instant::now() + INVITATION_TTL,
         attempts_left: MAX_ATTEMPTS,
     }

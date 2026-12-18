@@ -21,10 +21,16 @@ export function BackupTab({ path, session, isDir }: Props) {
   }, [load]);
   useTauriEvent("backup-finished", load);
 
-  const local = session === null;
+  if (session === null) {
+    return (
+      <p className="muted">
+        Les backups se font depuis un PC invité : ouvrez le disque de l'hôte, puis sauvegardez un dossier avec
+        le bouton « Backup ». Les copies sont conservées sur le PC de l'invité.
+      </p>
+    );
+  }
 
   const backupThisFolder = async () => {
-    if (session === null) return;
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -62,31 +68,19 @@ export function BackupTab({ path, session, isDir }: Props) {
         <dd>{status?.lastRun ? formatDate(status.lastRun) : "—"}</dd>
       </dl>
 
-      {status && !status.covered && !local && isDir && (
+      {status && !status.covered && isDir && (
         <button type="button" className="btn primary" disabled={busy} onClick={() => void backupThisFolder()}>
-          Sauvegarder ce dossier (Parachute)
+          Sauvegarder ce dossier
         </button>
       )}
-      {status && !status.covered && !local && !isDir && (
+      {status && !status.covered && !isDir && (
         <p className="muted">
           Ce fichier n'est dans aucun backup. Sauvegardez son dossier depuis le bouton « Backup » de la barre du
           haut.
         </p>
       )}
-      {status && !status.covered && local && (
-        <p className="muted">
-          Non sauvegardé dans un coffre-fort. Pour le protéger chez un hôte (chiffré, illisible pour lui), utilisez
-          le bouton « Backup » de la barre du haut.
-        </p>
-      )}
 
-      {status && status.covered && !status.connected && (
-        <p className="muted">
-          Connectez-vous à l'hôte de votre coffre-fort pour voir et restaurer les versions de cet élément.
-        </p>
-      )}
-
-      {status && status.covered && status.connected && (
+      {status && status.covered && (
         <>
           <p className="list-title">Versions disponibles</p>
           <ul className="version-list">

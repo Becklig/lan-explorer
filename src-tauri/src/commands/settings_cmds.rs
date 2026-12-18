@@ -35,6 +35,7 @@ pub struct FolderListing {
     pub path: String,
     pub parent: Option<String>,
     pub dirs: Vec<FolderItem>,
+    pub files: Vec<FolderItem>,
 }
 
 fn info(state: &AppState) -> SettingsInfo {
@@ -91,9 +92,11 @@ pub fn save_settings(
     Ok(info(&state))
 }
 
-/// Liste les sous-dossiers d'un dossier du disque (sélecteur de dossier des réglages).
+/// Liste les sous-dossiers d'un dossier du disque (et ses fichiers si `files` est vrai).
+/// Sert aux sélecteurs de dossier et de fichier de l'interface.
 #[tauri::command]
-pub async fn browse_folders(path: Option<String>) -> AppResult<FolderListing> {
+pub async fn browse_folders(path: Option<String>, files: Option<bool>) -> AppResult<FolderListing> {
+    let with_files = files.unwrap_or(false);
     let start = match path {
         Some(p) if !p.trim().is_empty() => PathBuf::from(p),
         _ => home_dir(),
@@ -103,24 +106,30 @@ pub async fn browse_folders(path: Option<String>) -> AppResult<FolderListing> {
         .map_err(|_| AppError::Remote("Dossier introuvable".into()))?;
 
     let mut dirs = Vec::new();
+    let mut file_list = Vec::new();
     for entry in std::fs::read_dir(&dir)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
         }
         let entry_path = entry.path();
+        let item = FolderItem {
+            name,
+            path: entry_path.to_string_lossy().into_owned(),
+        };
         if entry_path.is_dir() {
-            dirs.push(FolderItem {
-                name,
-                path: entry_path.to_string_lossy().into_owned(),
-            });
+            dirs.push(item);
+        } else if with_files && entry_path.is_file() {
+            file_list.push(item);
         }
     }
     dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    file_list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
 
     Ok(FolderListing {
         path: dir.to_string_lossy().into_owned(),
         parent: dir.parent().map(|p| p.to_string_lossy().into_owned()),
         dirs,
+        files: file_list,
     })
 }

@@ -1,15 +1,75 @@
 //! Tests automatiques : `cd src-tauri && cargo test`
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Seek, SeekFrom};
+use std::path::PathBuf;
 
+use crate::activity::Journal;
 use crate::backup::engine::{self, Progress};
 use crate::backup::repo::Repo;
-use crate::backup::source::LocalSource;
+use crate::backup::source::{ScanItem, Source};
 use crate::backup::store::{valid_name, BlobStore, Kind, LocalBlobStore};
+use crate::error::AppResult;
+use crate::fs::metadata::to_secs;
+use crate::fs::ops;
+use crate::fs::transfer::read_full;
+use crate::locking::LockManager;
 use crate::network::permissions::to_host_path;
 use crate::network::server::unique_name;
 use crate::network::session::GuestInfo;
 use crate::network::trust::{key_from_hex, to_hex};
+
+/// Source de test : un dossier local.
+struct LocalSource {
+    root: PathBuf,
+}
+
+impl Source for LocalSource {
+    fn scan(&self) -> AppResult<Vec<ScanItem>> {
+        let mut out = Vec::new();
+        let mut stack = vec![String::new()];
+        while let Some(dir) = stack.pop() {
+            let abs = if dir.is_empty() {
+                self.root.clone()
+            } else {
+                self.root.join(&dir)
+            };
+            for entry in fs::read_dir(&abs)?.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let rel = if dir.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{dir}/{name}")
+                };
+                let meta = entry.metadata()?;
+                let modified = meta.modified().ok().and_then(to_secs);
+                if meta.is_dir() {
+                    out.push(ScanItem {
+                        path: rel.clone(),
+                        is_dir: true,
+                        size: 0,
+                        modified,
+                    });
+                    stack.push(rel);
+                } else {
+                    out.push(ScanItem {
+                        path: rel,
+                        is_dir: false,
+                        size: meta.len(),
+                        modified,
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn read_at(&self, path: &str, offset: u64, buf: &mut [u8]) -> AppResult<usize> {
+        let mut file = fs::File::open(self.root.join(path))?;
+        file.seek(SeekFrom::Start(offset))?;
+        Ok(read_full(&mut file, buf)?)
+    }
+}
 
 /// Octets pseudo-aléatoires reproductibles (pas de dépendance).
 fn pseudo_random(len: usize, seed: u64) -> Vec<u8> {
@@ -40,7 +100,7 @@ fn backup_then_restore_gives_identical_files() {
     fs::write(src.join("docs/copy.bin"), &big).unwrap(); // même contenu : dédupliqué
 
     let repo = new_repo(&tmp.path().join("repo"), 7);
-    let source = LocalSource::new(src.clone(), vec![]);
+    let source = LocalSource { root: src.clone() };
 
     let first = engine::run(&repo, &source, "test", "", 10, &mut |_p: &Progress| {}).unwrap();
     assert_eq!(first.stats.files, 4);
@@ -68,7 +128,7 @@ fn retention_keeps_only_the_latest_snapshots_and_prunes_chunks() {
     fs::create_dir_all(&src).unwrap();
     let repo_dir = tmp.path().join("repo");
     let repo = new_repo(&repo_dir, 3);
-    let source = LocalSource::new(src.clone(), vec![]);
+    let source = LocalSource { root: src.clone() };
 
     for i in 0..3u64 {
         // Taille différente à chaque tour, pour que le changement soit toujours détecté.
@@ -98,7 +158,7 @@ fn wrong_key_cannot_read_snapshots() {
     let repo_dir = tmp.path().join("repo");
 
     let repo = new_repo(&repo_dir, 1);
-    let source = LocalSource::new(src, vec![]);
+    let source = LocalSource { root: src };
     engine::run(&repo, &source, "t", "", 5, &mut |_p: &Progress| {}).unwrap();
 
     let other = new_repo(&repo_dir, 2);
@@ -114,7 +174,7 @@ fn tampered_chunks_are_detected() {
     let repo_dir = tmp.path().join("repo");
 
     let repo = new_repo(&repo_dir, 4);
-    let source = LocalSource::new(src, vec![]);
+    let source = LocalSource { root: src };
     engine::run(&repo, &source, "t", "", 5, &mut |_p: &Progress| {}).unwrap();
 
     let id = LocalBlobStore::new(repo_dir.clone())
@@ -147,6 +207,9 @@ fn guests_cannot_escape_or_reach_hidden_files() {
     assert!(to_host_path(&root, "public", "../.secret").is_err());
     assert!(to_host_path(&root, "public", ".hidden").is_err());
     assert!(to_host_path(&root, "", "inexistant").is_err());
+    // La corbeille est cachée : inaccessible aux invités.
+    fs::create_dir_all(ops::trash_dir(&root)).unwrap();
+    assert!(to_host_path(&root, "", ".corbeille-lan-explorer").is_err());
 
     #[cfg(unix)]
     {
@@ -164,8 +227,8 @@ fn guest(name: &str) -> GuestInfo {
         write: true,
         address: "127.0.0.1:1".into(),
         device_id: None,
-        vault: false,
-        quota: 0,
+        delete: "ask".into(),
+        since: 0,
     }
 }
 
@@ -186,4 +249,74 @@ fn keys_and_blob_names_are_validated() {
     assert!(valid_name(Kind::Chunk, &"a".repeat(64)));
     assert!(!valid_name(Kind::Chunk, "../../etc/passwd"));
     assert!(!valid_name(Kind::Snapshot, &"A".repeat(32)));
+}
+
+#[test]
+fn new_names_are_checked() {
+    assert!(ops::valid_new_name("rapport.docx"));
+    assert!(!ops::valid_new_name(""));
+    assert!(!ops::valid_new_name("../x"));
+    assert!(!ops::valid_new_name("a/b"));
+    assert!(!ops::valid_new_name(".cache"));
+    assert!(!ops::valid_new_name(" espace"));
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("docs/a.txt"), b"x").unwrap();
+
+    let (rel, full) = ops::new_child(&root, "docs", "nouveau", true).unwrap();
+    assert_eq!(rel, "docs/nouveau");
+    assert!(full.ends_with("docs/nouveau"));
+    assert!(ops::new_child(&root, "docs", "a.txt", true).is_err(), "existe déjà");
+    assert!(ops::new_child(&root, "docs", "a.txt", false).is_ok());
+    assert!(ops::new_child(&root, "docs", "../x", true).is_err());
+}
+
+#[test]
+fn deleting_moves_to_the_trash() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::write(root.join("docs/a.txt"), b"contenu").unwrap();
+    let full = root.join("docs/a.txt");
+
+    ops::move_to_trash(&root, &full, "docs/a.txt", "Alice").unwrap();
+
+    assert!(!full.exists());
+    let stamp = fs::read_dir(ops::trash_dir(&root))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(fs::read(stamp.join("a.txt")).unwrap(), b"contenu");
+    assert!(fs::read_to_string(stamp.join("origine.txt")).unwrap().contains("Alice"));
+}
+
+#[test]
+fn journal_remembers_who_did_what() {
+    let tmp = tempfile::tempdir().unwrap();
+    let journal = Journal::new(tmp.path().join("activity.jsonl"));
+    journal.record("Alice", "create", "docs/a.txt", false);
+    journal.record("Bob", "modify", "docs/a.txt", false);
+    journal.record("Bob", "mkdir", "autre", true);
+
+    let events = journal.for_path("docs/a.txt", 10);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0].actor, "Bob", "le plus récent d'abord");
+    assert_eq!(events[1].actor, "Alice");
+    assert_eq!(journal.recent(1)[0].path, "autre");
+    assert!(journal.for_path("inconnu", 10).is_empty());
+}
+
+#[test]
+fn locks_block_deletion_by_others() {
+    let locks = LockManager::default();
+    locks.lock("docs/a.txt", "Alice").unwrap();
+    assert_eq!(locks.locked_by_other("docs", "Bob"), Some("Alice".to_string()));
+    assert_eq!(locks.locked_by_other("docs", "Alice"), None);
+    assert_eq!(locks.locked_by_other("doc", "Bob"), None);
+    locks.remove_under("docs");
+    assert!(locks.owner("docs/a.txt").is_none());
 }

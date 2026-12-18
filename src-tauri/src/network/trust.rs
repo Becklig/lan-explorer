@@ -57,6 +57,10 @@ pub fn save_list<T: Serialize>(path: &Path, list: &[T]) {
 
 // ---------------------------------------------------------------- côté hôte
 
+fn default_delete() -> String {
+    "ask".to_string()
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrustedDevice {
@@ -64,14 +68,12 @@ pub struct TrustedDevice {
     pub name: String,
     /// Clé secrète partagée (hexadécimal).
     pub key: String,
+    /// Dossier accessible (vide = tout le disque partagé).
     pub scope: String,
     pub write: bool,
-    /// Coffre-fort autorisé pour cet appareil (anciens fichiers : faux).
-    #[serde(default)]
-    pub vault: bool,
-    /// Quota du coffre-fort en octets.
-    #[serde(default)]
-    pub quota: u64,
+    /// Suppression : « deny », « ask » (avec confirmation de l'hôte) ou « allow ».
+    #[serde(default = "default_delete")]
+    pub delete: String,
     pub created: u64,
     pub last_seen: u64,
 }
@@ -84,8 +86,7 @@ pub struct TrustedInfo {
     pub name: String,
     pub scope: String,
     pub write: bool,
-    pub vault: bool,
-    pub quota: u64,
+    pub delete: String,
     pub created: u64,
     pub last_seen: u64,
 }
@@ -138,15 +139,15 @@ impl TrustStore {
         removed
     }
 
-    /// Modifie les droits d'un appareil mémorisé (effet immédiat sur ses sessions ouvertes).
-    pub fn update(&self, device_id: &str, write: bool, vault: bool, quota: u64) -> bool {
+    /// Modifie les droits d'un appareil (effet immédiat sur ses sessions ouvertes).
+    pub fn update(&self, device_id: &str, write: bool, delete: &str, scope: &str) -> bool {
         let mut guard = self.devices.lock().unwrap();
         let Some(device) = guard.iter_mut().find(|d| d.device_id == device_id) else {
             return false;
         };
         device.write = write;
-        device.vault = vault;
-        device.quota = quota;
+        device.delete = delete.to_string();
+        device.scope = scope.to_string();
         save_list(&self.path, &guard);
         true
     }
@@ -161,8 +162,7 @@ impl TrustStore {
                 name: d.name.clone(),
                 scope: d.scope.clone(),
                 write: d.write,
-                vault: d.vault,
-                quota: d.quota,
+                delete: d.delete.clone(),
                 created: d.created,
                 last_seen: d.last_seen,
             })
