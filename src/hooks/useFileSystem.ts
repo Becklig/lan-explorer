@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../lib/tauri";
+import { THIS_PC } from "../lib/places";
 import type { FileEntry } from "../types";
 
 /** Dossier courant, historique précédent/suivant et contenu (local ou d'une session distante). */
@@ -11,10 +12,14 @@ export function useFileSystem(session: string | null) {
   const path = history[index];
 
   const refresh = useCallback(() => {
+    if (path === THIS_PC) {
+      setEntries([]);
+      setError(null);
+      return;
+    }
     api
       .listDir(path, session)
       .then((list) => {
-        // On ne remplace la liste que si elle a changé (évite des rendus inutiles).
         setEntries((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
         setError(null);
       })
@@ -28,7 +33,6 @@ export function useFileSystem(session: string | null) {
     refresh();
   }, [refresh]);
 
-  // Rafraîchissement automatique : toutes les 5 s et au retour sur la fenêtre.
   useEffect(() => {
     const tick = () => {
       if (document.visibilityState === "visible") refresh();

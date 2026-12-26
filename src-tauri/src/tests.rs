@@ -320,3 +320,12 @@ fn locks_block_deletion_by_others() {
     locks.remove_under("docs");
     assert!(locks.owner("docs/a.txt").is_none());
 }
+
+#[test]
+fn unknown_drives_are_refused_to_guests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    assert!(crate::fs::places::split_volume("docs/a.txt").is_none());
+    assert!(crate::fs::places::split_volume("@inexistant/a").is_none());
+    assert!(to_host_path(&root, "", "@inexistant/a").is_err());
+}

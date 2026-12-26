@@ -14,6 +14,9 @@ pub struct Settings {
     /// Nom affiché aux autres ordinateurs. Vide : nom de la machine.
     #[serde(default)]
     pub host_name: Option<String>,
+    /// Disques visibles par les invités ayant accès à tout le disque hôte.
+    #[serde(default)]
+    pub shared_drives: Vec<String>,
 }
 
 impl Settings {

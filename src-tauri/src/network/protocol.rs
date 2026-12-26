@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::commands::properties_cmds::Properties;
 use crate::fs::browser::FileEntry;
+use crate::fs::places::Place;
 
 /// Clé remise à l'invité au premier appairage, pour se reconnecter sans PIN.
 #[derive(Clone, Serialize, Deserialize)]
@@ -40,6 +41,8 @@ pub enum Request {
     },
     /// Suppression (déplacement dans la corbeille de l'hôte), soumise à son autorisation.
     Delete { path: String },
+    /// Dossiers principaux et disques accessibles.
+    Places,
     Bye,
 }
 
@@ -56,6 +59,7 @@ pub enum Response {
     Entries { entries: Vec<FileEntry> },
     Props { props: Properties },
     Chunk { data: String, size: u64, eof: bool },
+    Places { places: Vec<Place> },
     Done,
     Error { message: String },
 }

@@ -1,27 +1,16 @@
-type Props = {
-  rootLabel: string;
-  path: string;
-  onNavigate: (path: string) => void;
-};
+import type { Crumb } from "../../lib/places";
 
-export function Breadcrumb({ rootLabel, path, onNavigate }: Props) {
-  const parts = path ? path.split("/") : [];
+export function Breadcrumb({ crumbs, onNavigate }: { crumbs: Crumb[]; onNavigate: (p: string) => void }) {
   return (
     <nav className="crumbs" aria-label="Chemin">
-      <button type="button" onClick={() => onNavigate("")}>
-        {rootLabel}
-      </button>
-      {parts.map((part, i) => {
-        const target = parts.slice(0, i + 1).join("/");
-        return (
-          <span key={target} className="crumb">
-            <span className="sep" aria-hidden="true">›</span>
-            <button type="button" onClick={() => onNavigate(target)}>
-              {part}
-            </button>
-          </span>
-        );
-      })}
+      {crumbs.map((c, i) => (
+        <span key={`${c.path}-${i}`} className="crumb">
+          {i > 0 && <span className="sep" aria-hidden="true">›</span>}
+          <button type="button" onClick={() => onNavigate(c.path)}>
+            {c.label}
+          </button>
+        </span>
+      ))}
     </nav>
   );
 }

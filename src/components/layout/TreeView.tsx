@@ -1,42 +1,41 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../../lib/tauri";
 import type { FileEntry } from "../../types";
 import { ChevronRight, FolderIcon } from "../icons";
 
-type NodeProps = {
-  entry: FileEntry;
+type Props = {
+  path: string;
+  label: string;
+  icon: ReactNode;
   depth: number;
   current: string;
   session: string | null;
+  refreshKey: number;
   onNavigate: (path: string) => void;
 };
 
-function TreeNode({ entry, depth, current, session, onNavigate }: NodeProps) {
+export function TreeNode({ path, label, icon, depth, current, session, refreshKey, onNavigate }: Props) {
   const [open, setOpen] = useState(false);
-  const [children, setChildren] = useState<FileEntry[] | null>(null);
+  const [children, setChildren] = useState<FileEntry[]>([]);
 
-  const toggle = async () => {
-    if (!open && children === null) {
-      try {
-        const list = await api.listDir(entry.path, session);
-        setChildren(list.filter((e) => e.isDir && !e.hidden));
-      } catch {
-        setChildren([]);
-      }
-    }
-    setOpen((o) => !o);
-  };
+  useEffect(() => {
+    if (!open) return;
+    api
+      .listDir(path, session)
+      .then((list) => setChildren(list.filter((e) => e.isDir && !e.hidden)))
+      .catch(() => setChildren([]));
+  }, [open, path, session, refreshKey]);
 
   return (
     <li>
       <div
-        className={"tree-row" + (current === entry.path ? " active" : "")}
+        className={"tree-row" + (current === path ? " active" : "")}
         style={{ paddingLeft: 6 + depth * 14 }}
         role="button"
         tabIndex={0}
-        onClick={() => onNavigate(entry.path)}
+        onClick={() => onNavigate(path)}
         onKeyDown={(e) => {
-          if (e.key === "Enter") onNavigate(entry.path);
+          if (e.key === "Enter") onNavigate(path);
         }}
       >
         <button
@@ -46,53 +45,31 @@ function TreeNode({ entry, depth, current, session, onNavigate }: NodeProps) {
           aria-expanded={open}
           onClick={(e) => {
             e.stopPropagation();
-            void toggle();
+            setOpen((o) => !o);
           }}
         >
           <ChevronRight size={14} />
         </button>
-        <FolderIcon size={16} />
-        <span className="tree-name">{entry.name}</span>
+        {icon}
+        <span className="tree-name">{label}</span>
       </div>
-      {open && children && children.length > 0 && (
+      {open && children.length > 0 && (
         <ul>
           {children.map((c) => (
             <TreeNode
               key={c.path}
-              entry={c}
+              path={c.path}
+              label={c.name}
+              icon={<FolderIcon size={16} />}
               depth={depth + 1}
               current={current}
               session={session}
+              refreshKey={refreshKey}
               onNavigate={onNavigate}
             />
           ))}
         </ul>
       )}
     </li>
-  );
-}
-
-type TreeProps = {
-  current: string;
-  session: string | null;
-  onNavigate: (path: string) => void;
-};
-
-export function TreeView({ current, session, onNavigate }: TreeProps) {
-  const [roots, setRoots] = useState<FileEntry[]>([]);
-
-  useEffect(() => {
-    api
-      .listDir("", session)
-      .then((list) => setRoots(list.filter((e) => e.isDir && !e.hidden)))
-      .catch(() => setRoots([]));
-  }, [session]);
-
-  return (
-    <ul className="tree">
-      {roots.map((e) => (
-        <TreeNode key={e.path} entry={e} depth={0} current={current} session={session} onNavigate={onNavigate} />
-      ))}
-    </ul>
   );
 }

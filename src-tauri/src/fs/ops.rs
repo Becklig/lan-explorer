@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 use super::browser;
+use super::places;
 use crate::backup::engine::utc_stamp;
 use crate::error::{AppError, AppResult};
 use crate::network::trust::now_secs;
@@ -56,9 +57,25 @@ pub fn trash_dir(root: &Path) -> PathBuf {
 
 /// « Supprime » en déplaçant dans la corbeille : rien n'est effacé définitivement.
 pub fn move_to_trash(root: &Path, full: &Path, rel: &str, actor: &str) -> AppResult<()> {
+    let volume = places::split_volume(rel);
+    if matches!(volume, Some((_, ""))) || root.starts_with(full) {
+        return Err(AppError::Remote(
+            "Impossible de supprimer un disque ou le dossier partagé".into(),
+        ));
+    }
+    // La corbeille doit être sur le même disque que l'élément à déplacer.
+    let base = volume
+        .and_then(|(id, _)| places::volume_base(id))
+        .unwrap_or_else(|| root.to_path_buf());
     let id = Uuid::new_v4().simple().to_string();
-    let target_dir = trash_dir(root).join(format!("{}_{}", utc_stamp(now_secs()), &id[..6]));
-    fs::create_dir_all(&target_dir)?;
+    let stamp = format!("{}_{}", utc_stamp(now_secs()), &id[..6]);
+    let mut target_dir = trash_dir(&base).join(&stamp);
+    if fs::create_dir_all(&target_dir).is_err() {
+        // Racine du disque non inscriptible : corbeille à côté de l'élément.
+        let parent = full.parent().ok_or(AppError::InvalidPath)?;
+        target_dir = trash_dir(parent).join(&stamp);
+        fs::create_dir_all(&target_dir)?;
+    }
     let name = full.file_name().ok_or(AppError::InvalidPath)?;
     fs::rename(full, target_dir.join(name))?;
     let _ = fs::write(

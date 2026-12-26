@@ -12,6 +12,7 @@ import type {
   KnownInfo,
   OpenResult,
   PendingDelete,
+  Place,
   Properties,
   RemoteSummary,
   SessionInfo,
@@ -23,6 +24,9 @@ import type {
 /** `session` = identifiant d'une connexion distante, null pour le disque local. */
 export const api = {
   getRoot: () => invoke<string>("get_root"),
+  listPlaces: (session: string | null) => invoke<Place[]>("list_places", { session }),
+  setDriveShared: (driveId: string, shared: boolean) =>
+    invoke<void>("set_drive_shared", { driveId, shared }),
   listDir: (path: string, session: string | null = null) =>
     invoke<FileEntry[]>("list_dir", { path, session }),
   properties: (path: string, session: string | null = null) =>

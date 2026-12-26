@@ -3,6 +3,7 @@ import { api } from "../../lib/tauri";
 import type { SettingsInfo } from "../../types";
 import { Modal } from "../common/Modal";
 import { FolderPicker } from "./FolderPicker";
+import { SharedDrives } from "./SharedDrives";
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const [info, setInfo] = useState<SettingsInfo | null>(null);
@@ -86,6 +87,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           cachés ne sont jamais accessibles aux invités.
         </p>
       </fieldset>
+
+      <SharedDrives />
 
       <fieldset className="options">
         <legend>Nom de cet ordinateur</legend>

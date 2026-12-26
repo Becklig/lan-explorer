@@ -176,3 +176,18 @@ button:disabled { cursor: default; opacity: 0.4; }
 /* Panneau des invités, historique */
 .activity-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
 .activity-list li { padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; word-break: break-word; }
+
+/* Volet de gauche et page « Ce PC » */
+.side-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border-radius: 6px; text-align: left; }
+.side-row.quick { padding-left: 28px; }
+.side-row:hover { background: var(--hover); }
+.side-row.active { background: var(--sel); }
+.thispc { padding: 8px 24px 24px; }
+.place-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; }
+.drive-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.drive-card { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 8px; text-align: left; }
+.drive-card:hover { background: var(--hover); }
+.drive-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.drive-bar { display: block; height: 12px; background: var(--sel); border: 1px solid var(--line); overflow: hidden; }
+.drive-bar span { display: block; height: 100%; background: var(--accent); }
+.drive-bar span.full { background: var(--danger); }

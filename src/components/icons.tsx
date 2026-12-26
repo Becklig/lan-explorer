@@ -111,3 +111,19 @@ export const UsersIcon = (p: IconProps) => (
     <path d="M17 14c2.5 0 4.5 2 4.5 4.5" />
   </Svg>
 );
+
+export const RefreshIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></Svg>
+);
+export const UpIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M12 19V5M6 11l6-6 6 6" /></Svg>
+);
+export const HomeIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M4 11l8-7 8 7v9H4z" /></Svg>
+);
+export const DriveIcon = (p: IconProps) => (
+  <Svg {...p}><rect x="3" y="7" width="18" height="10" rx="2" /><circle cx="17" cy="12" r="1" /><path d="M7 12h5" /></Svg>
+);
+export const NetworkIcon = (p: IconProps) => (
+  <Svg {...p}><path d="M5 11a10 10 0 0 1 14 0" /><path d="M8 14.5a6 6 0 0 1 8 0" /><path d="M12 18.5h.01" /></Svg>
+);

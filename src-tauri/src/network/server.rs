@@ -25,6 +25,9 @@ use crate::crypto::keys::random32;
 use crate::error::{AppError, AppResult};
 use crate::fs::browser;
 use crate::fs::ops;
+use crate::fs::places;
+use crate::config::settings::Settings;
+use crate::state::data_dir;
 use crate::fs::transfer::{self, MAX_CHUNK};
 use crate::locking::LockManager;
 
@@ -298,7 +301,7 @@ async fn handle_delete(ctx: &HostCtx, guest: &GuestInfo, path: &str) -> AppResul
             "La suppression est désactivée pour votre appareil".into(),
         ));
     }
-    if path.is_empty() {
+    if path.is_empty() || matches!(places::split_volume(path), Some((_, ""))) {
         return Err(AppError::Remote(
             "Impossible de supprimer le dossier racine de votre accès".into(),
         ));
@@ -452,6 +455,16 @@ fn answer(ctx: &HostCtx, guest: &GuestInfo, req: Request) -> AppResult<Response>
                     .emit("file-updated", format!("{} a ajouté {}", guest.name, rel));
             }
             Ok(Response::Done)
+        }
+        Request::Places => {
+            // Un invité limité à un dossier ne voit ni raccourcis ni disques.
+            let list = if guest.scope.is_empty() {
+                let shared = Settings::load(&data_dir()).shared_drives;
+                places::list_places(&ctx.root, &shared, true)
+            } else {
+                Vec::new()
+            };
+            Ok(Response::Places { places: list })
         }
         // La suppression est traitée à part (elle peut attendre la réponse de l'hôte).
         Request::Delete { .. } => Err(AppError::Net("requête de suppression inattendue".into())),

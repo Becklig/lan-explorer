@@ -190,3 +190,14 @@ export type PendingDelete = {
   isDir: boolean;
   created: number;
 };
+
+/** Dossier principal ou disque. */
+export type Place = {
+  kind: "folder" | "drive";
+  id: string;
+  name: string;
+  path: string;
+  total: number | null;
+  free: number | null;
+  shared: boolean;
+};

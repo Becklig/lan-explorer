@@ -86,6 +86,8 @@ pub fn run() {
             commands::ops_cmds::list_pending_deletes,
             commands::ops_cmds::answer_delete,
             commands::ops_cmds::recent_activity,
+            commands::places_cmds::list_places,
+            commands::places_cmds::set_drive_shared,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");

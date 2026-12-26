@@ -4,7 +4,7 @@ import { api } from "./lib/tauri";
 import { useFileSystem } from "./hooks/useFileSystem";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { useViewMode } from "./stores/viewStore";
-import type { FileEntry, RemoteSummary, TransferProgress } from "./types";
+import type { FileEntry, Place, RemoteSummary, TransferProgress } from "./types";
 import { Sidebar } from "./components/layout/Sidebar";
 import { Toolbar } from "./components/layout/Toolbar";
 import { StatusBar } from "./components/layout/StatusBar";
@@ -19,6 +19,8 @@ import { NameDialog } from "./components/dialogs/NameDialog";
 import { ConfirmDialog } from "./components/dialogs/ConfirmDialog";
 import { FolderPicker } from "./components/dialogs/FolderPicker";
 import { PropertiesDialog } from "./components/dialogs/properties/PropertiesDialog";
+import { DrivesView } from "./components/explorer/DrivesView";
+import { buildCrumbs, THIS_PC } from "./lib/places";
 
 type Props = {
   session: string | null;
@@ -59,6 +61,20 @@ export function Workspace({
 
   const { path, error, navigate, back, forward, refresh } = explorer;
   const rootLabel = sessionName ?? "Disque Hôte";
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const atThisPc = path === THIS_PC;
+  const pcLabel = sessionName ? `PC de ${sessionName}` : "Ce PC";
+
+  useEffect(() => {
+    api.listPlaces(session).then(setPlaces).catch(() => setPlaces([]));
+  }, [session, refreshKey]);
+
+  const refreshAll = useCallback(() => {
+    refresh();
+    setRefreshKey((k) => k + 1);
+    setNotice("Affichage actualisé.");
+  }, [refresh]);
 
   const dialogOpen =
     inviteOpen ||
@@ -262,7 +278,10 @@ export function Workspace({
       if (dialogOpen) return;
       if ((e.target as HTMLElement).tagName === "INPUT") return;
       const current = visible.find((v) => v.path === selected);
-      if (e.altKey && e.key === "ArrowLeft") back();
+      if (e.key === "F5") {
+        e.preventDefault();
+        refreshAll();
+      } else if (e.altKey && e.key === "ArrowLeft") back();
       else if (e.altKey && e.key === "ArrowRight") forward();
       else if (e.altKey && e.key === "Enter") setPropsPath(current ? current.path : path);
       else if (e.key === "Enter" && current) openEntry(current);
@@ -274,9 +293,10 @@ export function Workspace({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dialogOpen, visible, selected, path, canWrite, back, forward, openEntry]);
+  }, [dialogOpen, visible, selected, path, canWrite, back, forward, openEntry, refreshAll]);
 
-  const title = [rootLabel, ...(path ? path.split("/") : [])].join(" / ");
+  const crumbs = buildCrumbs(path, places, rootLabel, pcLabel);
+  const title = crumbs.map((c) => c.label).join(" / ");
 
   const viewProps = {
     entries: visible,
@@ -292,6 +312,9 @@ export function Workspace({
         session={session}
         current={path}
         sessions={sessions}
+        places={places}
+        refreshKey={refreshKey}
+        pcLabel={pcLabel}
         onNavigate={navigate}
         onSelectSession={onSelectSession}
         onLeave={onLeave}
@@ -302,8 +325,8 @@ export function Workspace({
       />
       <div className="main">
         <Toolbar
-          rootLabel={rootLabel}
-          path={path}
+          crumbs={crumbs}
+          onRefresh={refreshAll}
           canBack={explorer.canBack}
           canForward={explorer.canForward}
           onBack={back}
@@ -325,10 +348,12 @@ export function Workspace({
           }}
           onContextMenu={(e) => {
             e.preventDefault();
-            setMenu({ x: e.clientX, y: e.clientY, entry: null });
+            if (!atThisPc) setMenu({ x: e.clientX, y: e.clientY, entry: null });
           }}
         >
-          {error ? (
+          {atThisPc ? (
+            <DrivesView places={places} isRemote={session !== null} onOpen={navigate} />
+          ) : error ? (
             <div className="empty">
               <p>Impossible d'afficher ce dossier.</p>
               <small>{error}</small>
@@ -350,7 +375,7 @@ export function Workspace({
       {menu && (
         <ContextMenu
           menu={menu}
-          canWrite={canWrite}
+          canWrite={canWrite && !atThisPc}
           isRemote={session !== null}
           onClose={() => setMenu(null)}
           onOpen={openEntry}
@@ -365,14 +390,14 @@ export function Workspace({
           onRefresh={refresh}
         />
       )}
-      {inviteOpen && <InviteDialog currentPath={session ? "" : path} onClose={() => setInviteOpen(false)} />}
+      {inviteOpen && <InviteDialog currentPath={session || atThisPc ? "" : path} onClose={() => setInviteOpen(false)} />}
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
       {hostPanelOpen && <HostPanel onClose={() => setHostPanelOpen(false)} />}
       {backupsOpen && (
         <BackupsDialog
           session={session}
           sessionName={sessionName}
-          path={path}
+          path={atThisPc ? "" : path}
           onClose={() => setBackupsOpen(false)}
         />
       )}

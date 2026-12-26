@@ -1,10 +1,20 @@
+import type { Crumb } from "../../lib/places";
 import type { ViewMode } from "../../types";
-import { ChevronLeft, ChevronRight, CloudIcon, GridIcon, ListIcon, PlusIcon, SearchIcon } from "../icons";
+import {
+  ChevronLeft,
+  ChevronRight,
+  CloudIcon,
+  GridIcon,
+  ListIcon,
+  PlusIcon,
+  RefreshIcon,
+  SearchIcon,
+  UpIcon,
+} from "../icons";
 import { Breadcrumb } from "./Breadcrumb";
 
 type Props = {
-  rootLabel: string;
-  path: string;
+  crumbs: Crumb[];
   canBack: boolean;
   canForward: boolean;
   onBack: () => void;
@@ -12,6 +22,7 @@ type Props = {
   onNavigate: (path: string) => void;
   search: string;
   onSearch: (value: string) => void;
+  onRefresh: () => void;
   viewMode: ViewMode;
   onViewMode: (mode: ViewMode) => void;
   onInvite: () => void;
@@ -19,6 +30,7 @@ type Props = {
 };
 
 export function Toolbar(p: Props) {
+  const parent = p.crumbs.length > 1 ? p.crumbs[p.crumbs.length - 2].path : null;
   return (
     <header className="toolbar">
       <div className="nav">
@@ -28,8 +40,17 @@ export function Toolbar(p: Props) {
         <button type="button" disabled={!p.canForward} onClick={p.onForward} aria-label="Suivant" title="Suivant (Alt+→)">
           <ChevronRight />
         </button>
+        <button
+          type="button"
+          disabled={parent === null}
+          onClick={() => parent !== null && p.onNavigate(parent)}
+          aria-label="Dossier parent"
+          title="Remonter d'un dossier"
+        >
+          <UpIcon />
+        </button>
       </div>
-      <Breadcrumb rootLabel={p.rootLabel} path={p.path} onNavigate={p.onNavigate} />
+      <Breadcrumb crumbs={p.crumbs} onNavigate={p.onNavigate} />
       <label className="search">
         <SearchIcon size={15} />
         <input
@@ -40,6 +61,9 @@ export function Toolbar(p: Props) {
           aria-label="Rechercher dans ce dossier"
         />
       </label>
+      <button type="button" className="btn" onClick={p.onRefresh} title="Actualiser (F5)">
+        <RefreshIcon size={15} /> Actualiser
+      </button>
       <div className="seg" role="group" aria-label="Mode d'affichage">
         <button type="button" aria-pressed={p.viewMode === "grid"} onClick={() => p.onViewMode("grid")} title="Vue grille">
           <GridIcon size={16} />

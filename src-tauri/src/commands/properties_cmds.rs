@@ -53,6 +53,8 @@ pub fn collect(
 
     let name = if path.is_empty() {
         "Disque Hôte".to_string()
+    } else if let Some((id, "")) = crate::fs::places::split_volume(path) {
+        crate::fs::places::volume_name(id)
     } else {
         full.file_name()
             .map(|n| n.to_string_lossy().into_owned())
