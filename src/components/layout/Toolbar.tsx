@@ -7,7 +7,6 @@ import {
   GridIcon,
   ListIcon,
   PlusIcon,
-  RefreshIcon,
   SearchIcon,
   UpIcon,
 } from "../icons";
@@ -61,9 +60,6 @@ export function Toolbar(p: Props) {
           aria-label="Rechercher dans ce dossier"
         />
       </label>
-      <button type="button" className="btn" onClick={p.onRefresh} title="Actualiser (F5)">
-        <RefreshIcon size={15} /> Actualiser
-      </button>
       <div className="seg" role="group" aria-label="Mode d'affichage">
         <button type="button" aria-pressed={p.viewMode === "grid"} onClick={() => p.onViewMode("grid")} title="Vue grille">
           <GridIcon size={16} />

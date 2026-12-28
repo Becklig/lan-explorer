@@ -263,7 +263,7 @@ Technologies : Rust et Tauri v2 pour le moteur, React et TypeScript pour l'inter
 
 - Le volet de gauche propose les dossiers principaux (Bureau, Téléchargements, Documents, Images, Musique,
   Vidéos) et **Ce PC**, qui liste tous les disques avec leur espace libre.
-- **Actualiser** (ou F5) recharge le dossier et la liste des disques ; **↑** remonte d'un dossier.
+- **F5** recharge le dossier et la liste des disques ; **↑** remonte d'un dossier.
 - Les invités ne voient **aucun disque par défaut**. Pour en partager un : **Réglages → Disques partagés avec
   les invités**. Cela concerne les invités ayant accès à « Tout le disque hôte ».
 - Les fichiers cachés (et les fichiers système sous Windows) ne sont jamais montrés ni accessibles aux invités.
