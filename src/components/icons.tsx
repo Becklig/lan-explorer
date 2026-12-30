@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { fileExt } from "../lib/format";
 
 type IconProps = { size?: number };
 
@@ -76,25 +75,7 @@ export function FolderIcon({ size = 64 }: IconProps) {
   );
 }
 
-export function FileIcon({ name, size = 52 }: { name: string; size?: number }) {
-  const ext = fileExt(name);
-  return (
-    <svg width={size * 0.8} height={size} viewBox="0 0 48 60" aria-hidden="true">
-      <path
-        d="M6 4h26l12 12v38a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
-        fill="var(--sheet)"
-        stroke="var(--sheet-edge)"
-        strokeWidth="1.5"
-      />
-      <path d="M32 4v12h12" fill="var(--sheet-fold)" stroke="var(--sheet-edge)" strokeWidth="1.5" />
-      {size >= 40 && ext && (
-        <text x="24" y="42" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--sheet-ink)">
-          {ext}
-        </text>
-      )}
-    </svg>
-  );
-}
+export { FileIcon } from "./FileIcon";
 
 export const GearIcon = (p: IconProps) => (
   <Svg {...p}>
