@@ -90,6 +90,7 @@ pub fn run() {
             commands::ops_cmds::recent_activity,
             commands::places_cmds::list_places,
             commands::places_cmds::set_drive_shared,
+            commands::update_cmds::install_rpm_update,
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de l'application Tauri");

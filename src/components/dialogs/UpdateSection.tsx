@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
-import { getVersion } from "@tauri-apps/api/app";
+import { BundleType, getBundleType, getVersion } from "@tauri-apps/api/app";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
+
+type UpdateEvent =
+  | { event: "Started"; data: { contentLength?: number } }
+  | { event: "Progress"; data: { chunkLength: number } }
+  | { event: "Finished" };
 
 export function UpdateSection() {
   const [version, setVersion] = useState("");
@@ -31,19 +37,36 @@ export function UpdateSection() {
   const install = async () => {
     if (!update) return;
     setBusy(true);
+    setStatus("Téléchargement…");
     let total = 0;
     let done = 0;
+    const onEvent = (event: UpdateEvent) => {
+      if (event.event === "Started") {
+        total = event.data.contentLength ?? 0;
+      } else if (event.event === "Progress") {
+        done += event.data.chunkLength;
+        setStatus(total > 0 ? `Téléchargement : ${Math.round((done / total) * 100)} %` : "Téléchargement…");
+      } else {
+        setStatus("Installation…");
+      }
+    };
     try {
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Started") {
-          total = event.data.contentLength ?? 0;
-        } else if (event.event === "Progress") {
-          done += event.data.chunkLength;
-          setStatus(total > 0 ? `Téléchargement : ${Math.round((done / total) * 100)} %` : "Téléchargement…");
-        } else {
-          setStatus("Installation…");
-        }
-      });
+      let bundleType: BundleType | null = null;
+      try {
+        bundleType = await getBundleType();
+      } catch {
+        bundleType = null;
+      }
+      if (bundleType === BundleType.Rpm) {
+        // Sur Fedora/RPM 6, `rpm -U` refuse les paquets sans signature GPG :
+        // on passe par notre commande qui ajoute `--nosignature` (la signature
+        // minisign du paquet est vérifiée avant l'installation).
+        const channel = new Channel<UpdateEvent>();
+        channel.onmessage = onEvent;
+        await invoke("install_rpm_update", { onEvent: channel });
+      } else {
+        await update.downloadAndInstall(onEvent);
+      }
       await relaunch();
     } catch (e) {
       setStatus(`La mise à jour a échoué : ${String(e)}`);

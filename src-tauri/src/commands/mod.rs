@@ -6,3 +6,4 @@ pub mod places_cmds;
 pub mod properties_cmds;
 pub mod session_cmds;
 pub mod settings_cmds;
+pub mod update_cmds;
